@@ -476,6 +476,7 @@ async function loadAll(){
   let mig=false;(DB.settings.cleanup_rules||[]).forEach(r=>{if(!r.id){r.id='cr_'+Math.random().toString(36).slice(2,9);mig=true}});
   if(mig)saveSettings();
   applyFonts();
+  if(isCslStyle(DB.settings.citation_style))cslReady(DB.settings.citation_style);   // warm the style in the background
 }
 const FONT_FAMS={serif:["Bookish serif","'Iowan Old Style',Georgia,'Times New Roman',serif"],georgia:["Georgia","Georgia,serif"],palatino:["Palatino","'Palatino Linotype',Palatino,'Book Antiqua',serif"],times:["Times New Roman","'Times New Roman',Times,serif"],sans:["System sans","-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"],mono:["Monospace","ui-monospace,Menlo,Consolas,monospace"]};
 function applyFonts(){
@@ -825,6 +826,7 @@ function citeWork(work,opts){
   const pub=work.pub||{};
   const type=workType(work);
   const locs=citeLocs(o.locators);
+  if(isCslStyle(style)){const r=cslCite(style,work,o);if(r)return r;return citeWork(work,{...o,style:'chicago'})}
   if(style!=='chicago'&&style!=='mla'){
     const cs=(DB.settings.custom_styles||[]).find(x=>x.id===style);
     if(cs)return renderCustomStyle(cs,o,work,authors,editors,trans,pub,locs);
@@ -991,7 +993,197 @@ function citeWork(work,opts){
   s+='.';
   return wrap(s);
 }
-function styleLabel(){const st=DB.settings.citation_style||'chicago';if(st==='chicago')return'Chicago';if(st==='mla')return'MLA';const cs=(DB.settings.custom_styles||[]).find(x=>x.id===st);return cs?cs.name:'Chicago'}
+/* ================= Official citation styles (v2.13) =================
+   Chicago 18th (notes-bibliography and author-date) and Harvard (Cite Them Right 12th ed.) come from the
+   official Citation Style Language files, run by citeproc-js — the same engine Zotero and Mendeley use —
+   so the full rules of each manual apply instead of NOB's hand-built approximations. Everything is
+   pinned (style-repo commit, locale-repo commit, citeproc version) so a citation never changes under
+   you mid-thesis; files load from the internet the first time and are then cached on the device.
+   If they can't load (offline on first use), NOB falls back to its built-in Chicago and says so. */
+const CSL_PIN={styles:'1b1c4f0b53b95838aeeb568f3cc3922bf60147c4',locales:'1d8cae8dcf374f0afc637d4b2085ccba99efde97',citeproc:'2.4.63'};
+const CSL_STYLES={
+  'csl-chicago-nb':{file:'chicago-notes-bibliography',locale:'en-US',label:'Chicago 18th ed. — notes & bibliography (footnotes)',short:'Chicago 18th',note:true},
+  'csl-chicago-nb-classic':{file:'chicago-notes-bibliography-classic',locale:'en-US',label:'Chicago 18th ed. — notes & bibliography, classic (adds place of publication and chapter page ranges)',short:'Chicago 18th classic',note:true},
+  'csl-chicago-ad':{file:'chicago-author-date',locale:'en-US',label:'Chicago 18th ed. — author-date (in-text)',short:'Chicago author-date',note:false},
+  'csl-harvard':{file:'harvard-cite-them-right',locale:'en-GB',label:'Harvard — Cite Them Right 12th ed. (in-text)',short:'Harvard',note:false}
+};
+const isCslStyle=s=>!!CSL_STYLES[s];
+const CSL_ENG={},CSL_LOC={},CSL_FAIL={};let CSL_ITEMS={},CSL_LIB=null;
+async function cslFetch(url){
+  const k='nob_csl:'+url;
+  try{const c=localStorage.getItem(k);if(c)return c}catch(e){}
+  const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);
+  const t=await r.text();try{localStorage.setItem(k,t)}catch(e){}
+  return t;
+}
+function cslLoadLib(){
+  if(CSL_LIB)return CSL_LIB;
+  CSL_LIB=new Promise((res,rej)=>{
+    if(window.CSL&&window.CSL.Engine)return res(window.CSL);
+    const had=Object.prototype.hasOwnProperty.call(window,'module'),old=window.module;
+    window.module={exports:{}};                       // the npm build ends "module.exports = CSL"
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/citeproc@'+CSL_PIN.citeproc+'/citeproc_commonjs.js';
+    const done=()=>{const C=(window.module&&window.module.exports&&window.module.exports.Engine)?window.module.exports:window.CSL;
+      if(had)window.module=old;else delete window.module;return C};
+    s.onload=()=>{const C=done();C&&C.Engine?res(window.CSL=C):rej(new Error('citeproc did not load'))};
+    s.onerror=()=>{done();CSL_LIB=null;rej(new Error('could not load citeproc'))};
+    document.head.appendChild(s);
+  });
+  return CSL_LIB;
+}
+async function cslEngine(style){
+  if(CSL_ENG[style])return CSL_ENG[style];
+  const def=CSL_STYLES[style];
+  const base='https://raw.githubusercontent.com/citation-style-language/';
+  const [C,xml]=await Promise.all([cslLoadLib(),cslFetch(base+'styles/'+CSL_PIN.styles+'/'+def.file+'.csl'),
+    ...['en-US','en-GB'].map(async l=>{if(!CSL_LOC[l])CSL_LOC[l]=await cslFetch(base+'locales/'+CSL_PIN.locales+'/locales-'+l+'.xml')})]);
+  const sys={retrieveLocale:l=>CSL_LOC[l]||CSL_LOC[String(l).split('-')[0]==='en'?'en-US':l]||CSL_LOC['en-US'],
+    retrieveItem:id=>CSL_ITEMS[id]};
+  const eng=new C.Engine(sys,xml,def.locale,true);
+  CSL_ENG[style]=eng;return eng;
+}
+// make sure a style is ready (exports await this); false = unavailable, use the built-in instead
+async function cslReady(style){
+  if(!isCslStyle(style))return true;
+  try{await cslEngine(style);delete CSL_FAIL[style];return true}
+  catch(e){if(!CSL_FAIL[style]){CSL_FAIL[style]=1;toast('Couldn’t load the '+CSL_STYLES[style].short+' style files ('+e.message+') — using NOB’s built-in Chicago for now')}return false}
+}
+function cslName(p){
+  const x=personParts(p);
+  if(!x.first&&!x.middle)return{literal:x.last||p.name||''};        // "Augustine", an institution
+  // NOB's surname field already carries particles ("op’t Hof", "Van Engen"): don't let citeproc re-split it
+  return{family:x.last,given:[x.first,x.middle].filter(Boolean).join(' '),'parse-names':false};
+}
+function cslNameFromText(t){const p=findPerson(t);return cslName(p||{name:t})}
+// the CSL item for a work — or, with a part title, for that chapter/essay inside it
+function cslItem(w,ct,ca,style){
+  const pub=w.pub||{},type=workType(w),part=String(ct||'').trim();
+  const id=w.id+(part?'|'+normPart(part):'');
+  const N=ps=>ps.map(cslName);
+  const authors=contribs(w.id,'author'),editors=contribs(w.id,'editor'),trans=contribs(w.id,'translator');
+  const it={id,title:w.title};
+  const ym=String(pub.year||'').match(/\d{4}/);
+  if(ym)it.issued={'date-parts':[[+ym[0]]]};else if(pub.year)it.issued={literal:String(pub.year)};
+  if(authors.length)it.author=N(authors);
+  if(editors.length)it.editor=N(editors);
+  if(trans.length)it.translator=N(trans);
+  if(type==='article'){
+    it.type='article-journal';
+    if(pub.journal)it['container-title']=pub.journal;
+    if(pub.volume)it.volume=String(pub.volume);if(pub.issue)it.issue=String(pub.issue);
+    if(pub.pages)it.page=String(pub.pages);if(pub.doi)it.DOI=String(pub.doi);
+  }else if(type==='thesis'){
+    it.type='thesis';
+    const d=String(pub.degree||'').trim();
+    const phd=!d||/^ph\.?\s*d\.?$|^doctor|^d\.?phil/i.test(d),harv=style==='csl-harvard';
+    // Chicago: "PhD diss." / "ThM thesis"; Cite Them Right: "PhD thesis"
+    it.genre=phd?(harv?'PhD thesis':'PhD diss.'):d.replace(/\./g,'')+' thesis';
+    if(pub.institution)it.publisher=pub.institution;
+  }else if(type==='web'){
+    it.type='webpage';
+    if(pub.site||pub.publisher)it['container-title']=pub.site||pub.publisher;
+    const url=(w.urls||[])[0];if(url)it.URL=url;
+    const am=String(pub.accessed||'').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/),ad=!am&&pub.accessed&&new Date(pub.accessed);
+    if(am)it.accessed={'date-parts':[[+am[1],+am[2],+am[3]]]};
+    else if(ad&&!isNaN(ad))it.accessed={'date-parts':[[ad.getFullYear(),ad.getMonth()+1,ad.getDate()]]};
+  }else{
+    it.type='book';
+    if(pub.publisher)it.publisher=pub.publisher;
+    else if(pub.imprint)it.publisher=pub.imprint.replace(/\s*::\s*/g,': ');
+    if(pub.place&&pub.publisher)it['publisher-place']=pub.place;
+    if(pub.volume)it.volume=String(pub.volume);
+    const ed=String(pub.edition||'').trim();
+    if(/kindle|e-?book|epub|ebook/i.test(ed))it.medium=/kindle/i.test(ed)?'Kindle':'ebook';
+    else if(ed){const n=ed.match(/^(\d+)/);it.edition=n?n[1]:ed}
+    if(part){
+      it.type='chapter';it.title=part;it['container-title']=w.title;
+      const cas=splitAuthorList(ca);
+      if(cas.length){it.author=cas.map(cslNameFromText);if(authors.length)it['container-author']=N(authors)}
+      const pp=(workPart(w,part)||{}).pages;if(pp)it.page=String(pp);
+    }
+  }
+  const sh=shortTitle(it.title);if(sh&&sh!==it.title)it['title-short']=sh;
+  CSL_ITEMS[id]=it;return it;
+}
+// a note's locators as a CSL cite: pages (or folios) are the locator; EEBO image / Kindle loc. / other follow
+function cslCiteItem(id,locators){
+  const L=(locators||[]).filter(l=>l.type!=='chapter'&&String(l.value||'').trim());
+  const kindleEd=CSL_ITEMS[id]&&CSL_ITEMS[id].medium==='Kindle';
+  const ci={id};
+  const pg=L.filter(l=>l.type==='page'),fo=L.filter(l=>l.type==='folio');
+  let rest=L.filter(l=>l.type!=='page'&&l.type!=='folio');
+  if(pg.length){ci.locator=pg.map(l=>l.value).join(', ');ci.label='page';rest=rest.concat(fo)}
+  else if(fo.length){ci.locator=fo.map(l=>l.value).join(', ');ci.label='folio'}
+  // the style already says "Kindle" for a Kindle edition, so the location is just "loc. 1234"
+  if(rest.length)ci.suffix=', '+locatorStr(rest).replace(kindleEd?/Kindle loc\./g:/$^/,'loc.');
+  return ci;
+}
+// citeproc keeps the first copy of each source it sees; clear it so an edited work cites as edited
+function cslSet(eng,ids){eng.updateItems([]);eng.updateItems(ids)}
+function cslOut(h){h=String(h||'').replace(/^<div class="csl-entry">|<\/div>\s*$/g,'').trim();
+  const d=document.createElement('div');d.innerHTML=h;return{html:h,text:d.textContent}}
+// synchronous: returns null when the engine isn't loaded yet (it's then loaded, and the view refreshed)
+function cslCite(style,work,o){
+  const eng=CSL_ENG[style];
+  if(!eng){if(!CSL_FAIL[style])cslReady(style).then(ok=>{if(ok&&typeof refreshCite==='function')try{refreshCite()}catch(e){}});return null}
+  const it=cslItem(work,o.chapter_title,o.chapter_author,style);
+  try{
+    cslSet(eng,[it.id]);
+    if(o.form==='bib'){const b=eng.makeBibliography();return cslOut(b&&b[1]&&b[1][0])}
+    return cslOut(eng.makeCitationCluster([cslCiteItem(it.id,o.locators)]));
+  }catch(e){console.warn('CSL',e);return null}
+}
+// a run of notes as one document: full note first, shortened after (note styles); in-text styles cite each
+function cslCiteRun(style,notes){
+  const eng=CSL_ENG[style],def=CSL_STYLES[style];
+  const cits=notes.map((n,i)=>{const w=W(n.work_id);const it=cslItem(w,n.chapter_title,n.chapter_author,style);
+    return{citationID:'c'+i,citationItems:[cslCiteItem(it.id,n.locators)],properties:{noteIndex:def.note?i+1:0}}});
+  cslSet(eng,[...new Set(cits.map(c=>c.citationItems[0].id))]);
+  return eng.rebuildProcessorState(cits,'html').map(r=>cslOut(r[2]));
+}
+// a sorted, de-duplicated bibliography / reference list for a set of notes
+function cslBibliography(style,notes){
+  const eng=CSL_ENG[style];
+  const ids=[...new Set(notes.map(n=>cslItem(W(n.work_id),n.chapter_title,n.chapter_author,style).id))];
+  cslSet(eng,ids);
+  const b=eng.makeBibliography();
+  return((b&&b[1])||[]).map(cslOut);
+}
+function builtinBibliography(notes){
+  const seen=new Map();
+  notes.forEach(n=>{const c=citeNoteObj(n,'bib');if(c.text&&!seen.has(c.text))seen.set(c.text,c)});
+  return[...seen.values()].sort((a,b)=>a.text.localeCompare(b.text,undefined,{sensitivity:'base'}));
+}
+async function exportBibliography(){
+  const list=selectedNotes().filter(n=>W(n.work_id));
+  if(!list.length){toast('Tick some results first, or open a note');return}
+  const st=DB.settings.citation_style||'chicago';
+  const entries=(isCslStyle(st)&&await cslReady(st))?cslBibliography(st,list):builtinBibliography(list);
+  await copyRich(entries.map(e=>'<p style="padding-left:2em;text-indent:-2em">'+e.html+'</p>').join(''),entries.map(e=>e.text).join('\n\n'));
+  toast('Copied '+(CSL_STYLES[st]&&!CSL_STYLES[st].note?'reference list':'bibliography')+': '+entries.length+' source'+(entries.length===1?'':'s'));
+}
+async function setCitationStyle(v){
+  DB.settings.citation_style=v;saveSettings();
+  const el=$('style-sample');if(el)el.innerHTML='<span class="muted">Loading the style…</span>';
+  const ok=await cslReady(v);
+  toast(isCslStyle(v)&&!ok?'Style set (built-in Chicago until the files can load)':'Style set');
+  renderStyleSample();try{refreshCite()}catch(e){}
+}
+// shows how the style renders one of your own notes (the open one, or your most recent)
+function renderStyleSample(){
+  const el=$('style-sample');if(!el)return;
+  const st0=DB.settings.citation_style;
+  if(isCslStyle(st0)&&!CSL_ENG[st0]&&!CSL_FAIL[st0]){el.innerHTML='<span class="muted">Loading the style…</span>';cslReady(st0).then(renderStyleSample);return}
+  const n=(CUR&&CUR.work_id&&CUR)||DB.notes.find(x=>W(x.work_id));
+  if(!n){el.innerHTML='';return}
+  const st=DB.settings.citation_style||'chicago',inText=CSL_STYLES[st]&&!CSL_STYLES[st].note;
+  const c=citeNoteObj(n,'note'),b=citeNoteObj(n,'bib');
+  el.innerHTML=`<div class="muted" style="margin-bottom:3px">Example from your notes:</div>
+    <div><span class="muted">${inText?'In-text:':'Footnote:'}</span> ${c.html}</div>
+    <div style="margin-top:3px"><span class="muted">${inText?'Reference list:':'Bibliography:'}</span> ${b.html}</div>`;
+}
+function styleLabel(){const st=DB.settings.citation_style||'chicago';if(CSL_STYLES[st])return CSL_STYLES[st].short;if(st==='chicago')return'Chicago';if(st==='mla')return'MLA';const cs=(DB.settings.custom_styles||[]).find(x=>x.id===st);return cs?cs.name:'Chicago'}
 function renderCustomStyle(cs,o,work,authors,editors,trans,pub,locs){
   const tpl=(o.form==='bib'?(cs.bib||cs.note):cs.note)||'';
   const map={authors:esc(nameList(authors,false)),authors_inv:esc(nameList(authors,true)),
@@ -1073,13 +1265,16 @@ async function exportNotes(mode){              // 'quote' = quote+citation, 'qno
   const list=selectedNotes();
   if(!list.length){toast('Tick some results first, or open a note');return}
   const seen=new Set(); const H=[],T=[]; let surrogate=false;
-  list.forEach(n=>{
+  const st=DB.settings.citation_style||'chicago';
+  // official styles cite the whole run at once: full note first, shortened after (Chicago), or in-text (Harvard)
+  const run=(isCslStyle(st)&&await cslReady(st))?cslCiteRun(st,list.map(n=>W(n.work_id)?n:{...n,work_id:null})):null;
+  list.forEach((n,i)=>{
     const w=W(n.work_id);
     if(w&&w.source_status!=='published')surrogate=true;
     // each discourse within one volume is a separate source: full citation the first time each appears
     const key=(w?w.id:'__none')+'|'+(n.chapter_title||'').trim().toLowerCase();
     const firstFromWork=!seen.has(key); seen.add(key);
-    const c=firstFromWork?citeNoteObj(n,'note'):shortCiteObj(n);
+    const c=run&&w?run[i]:(firstFromWork?citeNoteObj(n,'note'):shortCiteObj(n));
     const qInner=(n.quote_html||'').replace(/^<p>|<\/p>$/g,'');
     let h='<p>\u201c'+qInner+'\u201d '+c.html+'</p>';
     let t='\u201c'+stripHtml(n.quote_html||'')+'\u201d '+c.text;
@@ -1093,7 +1288,8 @@ async function exportNotes(mode){              // 'quote' = quote+citation, 'qno
   await copyRich(H.join(''),T.join('\n\n'));
   toast('Copied '+list.length+' note'+(list.length===1?'':'s')+(surrogate?' \u2014 \u26a0\ufe0f includes a surrogate source':''));
 }
-function copyNote(n,mode){ // mode: quote | quote_cite | cite | bib
+async function copyNote(n,mode){ // mode: quote | quote_cite | cite | bib
+  await cslReady(DB.settings.citation_style);
   const c=citeNoteObj(n,'note');
   const w=W(n.work_id);
   const surrogate=w&&w.source_status!=='published';
@@ -2488,6 +2684,7 @@ function listColHtml(){
     <div class="listhead" style="border-top:none">
       <button class="btn sm sec" onclick="exportNotes('quote')" title="Copy quote + citation">Quote${LIB.sel.size?' ('+LIB.sel.size+')':''}</button>
       <button class="btn sm sec" onclick="exportNotes('qnote')" title="Copy quote + citation + your note">Q+Note${LIB.sel.size?' ('+LIB.sel.size+')':''}</button>
+      <button class="btn sm sec" onclick="exportBibliography()" title="Copy a sorted bibliography / reference list of the sources these notes cite">Bibliography${LIB.sel.size?' ('+LIB.sel.size+')':''}</button>
       ${LIB.selMode?`<span style="flex:1"></span>
       <button class="btn sm gho" onclick="selAll()">All</button>
       <button class="btn sm gho" onclick="selNone()">None</button>`:''}
@@ -3299,7 +3496,8 @@ async function deletePerson(){
 
 <script>
 /* ================= settings ================= */
-function renderSettings(){
+function renderSettings(){_renderSettings();renderStyleSample()}
+function _renderSettings(){
   const counts=tagCounts();
   const pinned=DB.settings.pinned_tags||[];
   $('view-settings').innerHTML=`
@@ -3307,11 +3505,18 @@ function renderSettings(){
   <div class="card set-section">
     <h3>Citation style</h3>
     <p class="small muted">Used everywhere a citation is shown, copied, or exported.</p>
-    <select onchange="DB.settings.citation_style=this.value;saveSettings();toast('Style set')">
-      <option value="chicago" ${(DB.settings.citation_style||'chicago')==='chicago'?'selected':''}>Chicago / Turabian (notes-bibliography)</option>
+    <select onchange="setCitationStyle(this.value)">
+      <optgroup label="Official style files (Citation Style Language)">
+      ${Object.entries(CSL_STYLES).map(([k,v])=>`<option value="${k}" ${DB.settings.citation_style===k?'selected':''}>${esc(v.label)}</option>`).join('')}
+      </optgroup>
+      <optgroup label="NOB built-in">
+      <option value="chicago" ${(DB.settings.citation_style||'chicago')==='chicago'?'selected':''}>Chicago / Turabian (notes-bibliography) — NOB's own version</option>
       <option value="mla" ${DB.settings.citation_style==='mla'?'selected':''}>MLA</option>
+      </optgroup>
       ${(DB.settings.custom_styles||[]).map(cs=>`<option value="${cs.id}" ${DB.settings.citation_style===cs.id?'selected':''}>${esc(cs.name)}</option>`).join('')}
     </select>
+    <p class="small muted" style="margin-top:6px">The official styles use the published Citation Style Language files (Chicago Manual of Style 18th ed.; Cite Them Right 12th ed.), run by citeproc-js, the engine Zotero uses. They download the first time you use them, then work from this device's copy.</p>
+    <div id="style-sample" class="small" style="margin-top:8px"></div>
     <div style="margin-top:12px">
       ${(DB.settings.custom_styles||[]).map(cs=>`<div class="row" style="margin:4px 0"><b class="small">${esc(cs.name)}</b><span class="small muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cs.note)}</span><button class="btn sm sec" onclick="delCustomStyle('${cs.id}')">Delete</button></div>`).join('')}
       <details style="margin-top:8px"><summary class="small" style="cursor:pointer;color:var(--accent)">+ Add a custom citation style</summary>
@@ -3393,7 +3598,7 @@ function renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.12</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.13</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
@@ -3484,7 +3689,8 @@ function exportJSON(){
     notes:DB.notes,purposes:DB.purposes,settings:DB.settings};
   dl('notes-on-books-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(out,null,1));
 }
-function exportCSV(){
+async function exportCSV(){
+  await cslReady(DB.settings.citation_style);
   const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
   const rows=[['Date','Author(s)','Work','Quote','Note','Locators','Scripture refs','Tags','Purposes','Citation (footnote)','Bibliography']];
   DB.notes.forEach(n=>{
