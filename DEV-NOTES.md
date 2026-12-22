@@ -548,3 +548,7 @@ session-info tools for full history).
 - Accuracy on Shane's own photos, pp. 72–75, whole page: body 8 wrong of 1,432 words, footnotes 9 of 549, all note numbers right. Weakest: footnotes in low-resolution photos (1500x2000), and letters touched by pencil.
 - The scripture-detector list planned for v2.15 moves to v2.16.
 
+## v2.15.1 — 2026-12-21 — First footnote in a box no longer dropped
+- A box starting at a short, mostly italic note ("27 Door of Salvation, V:105.") lost that line: `build` took it for a running head. Lines with a note number, in the footnotes, or ending in punctuation are now never treated as one (`rh`).
+- No opening quote mark is added to an italic word when both readings are sure there isn't one; "V: 105" set tight is joined; misread "Attributes" is corrected.
+

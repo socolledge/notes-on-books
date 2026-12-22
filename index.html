@@ -3273,7 +3273,8 @@ function build(P){const {lines,xh}=P;
       const syms=k.sy.filter(s=>!/[‘’“”"'*`]/.test(s.t));if(!syms.length)return;let head=0,tail=0;for(const [x,wt] of k.q){const S0=syms[0],S1=syms[syms.length-1];if(x<(S0.x0*2+S0.x1)/3)head+=wt;else if(x>S1.x0+(S1.x1-S1.x0)*.5)tail+=wt;
         else{ // inside a word
           let i=0;while(i<syms.length&&(syms[i].x0+syms[i].x1)/2<x)i++;if(!/[‘’]/.test(core)&&i<core.length&&/^(s|t|d|ll|re|ve|m)[^a-z]*$/.test(core.slice(i)))core=core.slice(0,i)+'’'+core.slice(i)}}
-      const tq=k.t.match(/^[‘’“”„]*/)[0].length,te=(body.match(/[‘’“”]+$/)||[''])[0].length;head=Math.max(head,tq?(/[“"]/.test(k.t.slice(0,tq))&&!head?2:1):0);tail=Math.max(tail,te?(/[”"]/.test(body.slice(-te))&&!tail?2:1):0);const dq=k.q.length>=2&&/[“”]/.test(k.t);core=core.replace(/^["]+/,'');k.t=(head>=2?'“':head?'‘':'')+core.replace(/[‘]/g,'’')+(tail>=2?'”':tail?'’':'')});
+      const tq=k.t.match(/^[‘’“”„]*/)[0].length,te=(body.match(/[‘’“”]+$/)||[''])[0].length;head=Math.max(head,tq?(/[“"]/.test(k.t.slice(0,tq))&&!head?2:1):0);if(!tq&&k.alt&&k.conf>=90&&!/^[‘’“”'"`*]/.test(k.alt))head=0;   // both readings are sure: only the tips of a slanted capital
+      tail=Math.max(tail,te?(/[”"]/.test(body.slice(-te))&&!tail?2:1):0);const dq=k.q.length>=2&&/[“”]/.test(k.t);core=core.replace(/^["]+/,'');k.t=(head>=2?'“':head?'‘':'')+core.replace(/[‘]/g,'’')+(tail>=2?'”':tail?'’':'')});
     W.forEach(k=>{k.t=k.t.replace(/^’(?=[A-Za-z])/,'‘').replace(/^‘(?=(em|tis|twas|twere|twill|til|twixt)\b)/i,'’').replace(/([.,?!;:a-z])“$/,'$1’').replace(/([.,?!a-z])‘$/,'$1’')});});
   lines.forEach(l=>{const o=[];for(const k of l.words){const p=o[o.length-1];if(/^[.…·•,]+$/.test(k.t)&&!/^,$/.test(k.t)){if(p&&p.dots){p.dots++;continue}o.push({...k,dots:k.t.length+(k.t.includes('…')?2:0),t:'…'})}else o.push(k)}l.words=o.filter(k=>!k.dots||k.dots>=2);
     l.words=l.words.filter(k=>!( !/[A-Za-z0-9]/.test(k.t)&&!/^[–—…-]$/.test(k.t) || (!/[A-Za-z0-9]/.test(k.t)&&l.supg.some(g=>{const a=l.inv(g.x0)-6,b=l.inv(g.x1)+8;return k.x0<b&&k.x1>a}))));
@@ -3281,7 +3282,9 @@ function build(P){const {lines,xh}=P;
   // a closing double mark with no opening one is a misread single mark
   {const cnt=c=>lines.reduce((s,l)=>s+l.words.filter(k=>k.t.startsWith(c)).length,0);let open=cnt('“')>cnt('‘')?1e6:0;lines.forEach(l=>l.words.forEach(k=>{k.t=[...k.t].map(c=>{if(c==='“'){open++;return c}if(c==='”'){if(open>0){open--;return c}return '’'}return c}).join('')}))}
   // misreadings that are never words
-  lines.forEach(l=>l.words.forEach(k=>{k.t=k.t.replace(/\bCiry\b/,'City').replace(/\b[T1l]bid\b/,'Ibid').replace(/\bChamock/,'Charnock').replace(/\bmolion/,'motion').replace(/\bAristole\b/,'Aristotle')}));
+  lines.forEach(l=>l.words.forEach(k=>{k.t=k.t.replace(/\bCiry\b/,'City').replace(/\b[T1l]bid\b/,'Ibid').replace(/\bChamock/,'Charnock').replace(/\bmolion/,'motion').replace(/\bAristole\b/,'Aristotle').replace(/\bA(n|u|ni|nn|tn|uv|tw)?r?ibutes\b/,'Attributes')}));
+  // "V: 105" set tight is one reference
+  lines.forEach(l=>{for(let i=l.words.length-2;i>=0;i--){const a=l.words[i],b=l.words[i+1];if(/^[IVXLC1l]+:$/.test(a.t)&&/^\d/.test(b.t)&&b.x0-a.x1<.6*xh){a.t+=b.t;a.x1=b.x1;l.words.splice(i+1,1)}}});
   romans(P);
   // note numbers must run in sequence
   const feet=lines.filter(l=>l.nn!=null),fv=lines.indexOf(feet[0]);P.foot=fv<0?1e9:fv;
@@ -3310,9 +3313,11 @@ function build(P){const {lines,xh}=P;
   {const seg=[];lines.forEach((l,i)=>{if(!l.body)return;if(!seg.length||l.gap>1.12)seg.push([]);seg[seg.length-1].push(l)});const cap=s=>{const c=s.map(l=>l.cap).filter(v=>v);return c.length?c.reduce((a,b)=>a+b)/c.length:0};
    seg.forEach((s,i)=>{const c=cap(s),n=[seg[i-1],seg[i+1]].filter(q=>q&&!q.every(l=>l.head)).map(cap).filter(v=>v);if(s.length>=2&&c&&n.length&&n.every(v=>c<.945*v))s.forEach(l=>l.small=true);})}
   // running head: lines above the body that hold a page number / sit alone far above
-  let s=0;while(s<3&&s<lines.length&&!lines[s].head&&lines[s].ind>3&&lines[s].words.length<7)s++;
+  // never a numbered note, nor a line that ends like a sentence (a box may start at a short note)
+  const rh=l=>l&&l.nn==null&&!l.num.length&&l.body&&!/[.,;:!?][’”)]*$/.test(l.words.map(k=>k.t).join(' '));
+  let s=0;while(s<3&&s<lines.length&&!lines[s].head&&lines[s].ind>3&&lines[s].words.length<7&&rh(lines[s]))s++;
   for(let i=s;i<s+2&&i<lines.length;i++)if(/^\W*\d{1,4}\W*$/.test(lines[i].words.map(k=>k.t).join(' ')))s=i+1;
-  if(lines[s]&&lines[s].words.length<8&&lines[s].words.filter(k=>k.it).length>=2&&s<2)s++;
+  if(rh(lines[s])&&lines[s].words.length<8&&lines[s].words.filter(k=>k.it).length>=2&&s<2)s++;
   const paras=[];for(let i=s;i<lines.length;i++){const l=lines[i],pv=lines[i-1],nx=lines[i+1];
     l.block=l.small||l.body&&!l.head&&l.ind>.75&&((pv&&i>s&&pv.block&&l.gap<1.45)||(nx&&nx.body&&nx.ind>.75&&nx.gap<1.45&&l.gap>1.15));
     let type=l.head?'h':!l.body?'f':l.block?'q':'p';const last=paras[paras.length-1];
@@ -4241,7 +4246,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.15</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.15.1</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
