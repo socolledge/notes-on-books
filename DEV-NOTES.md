@@ -512,3 +512,14 @@ session-info tools for full history).
 - Exports: Quote / Q+Note cite the whole selection as one run (`rebuildProcessorState`): Chicago full note first, shortened after; Harvard in-text each time. New **Bibliography** button copies a sorted, de-duplicated bibliography / reference list for the selection (CSL `makeBibliography`, or built-in entries sorted) with hanging indents. CSV and single-note copies use the chosen style.
 - Settings shows an example of the chosen style rendered from one of your own notes.
 - Note: scripture-detector fixes planned as "v2.13" moved to v2.14.
+
+## v2.14 — 2026-12-21 — Text from a photo
+- **📷 Photo** button in the Quote toolbar. The photo pane takes the place of My notes while open (notes pane stays in the DOM, hidden, because `syncPanes()` needs both boxes). Choose/drop a photo → drag a box → **Read into quote** adds the text to the end of the real quote box, then zooms the photo to the boxed passage for correcting side by side. Undo insert, turn, zoom, fit. `PH.el` is built once and re-attached by `phAttach()` after every `renderNotes()`.
+- All on-device: Tesseract.js 7.0.0 + `eng` 4.0.0_best_int, heic-to 1.6.7 (only where the browser can't open HEIC), loaded from jsdelivr on first use. Photo is never uploaded or saved.
+- `PhotoText` (IIFE; short helper names would clash): flatten lighting → trace curved baselines (polynomial surface + per-line correction) → straighten → read line by line → italics from measured lean (threshold per typeface), note numbers from raised digits, quote marks by position, indents, verse line breaks, small-type quotations. Looks 70px beyond the box and keeps lines mostly inside it. Mean confidence under 55 → refuses (sideways/upside-down photo).
+- `phRead` pins `CUR`: if the note changes or the pane closes mid-read, nothing is inserted. One reading at a time — overlapping reads share worker settings and corrupt each other.
+- `phInsert` joins a sentence (or hyphenated word) that runs on from the existing quote.
+- Tested on 8 book pages from 4 books: 19 of 2,895 words wrong, notes 56/56, block-quote indents all right, italics 121/130. Footnotes need more correcting; EEBO pages about 77% and not a target.
+- Folders: **Folder…** (`showDirectoryPicker`, else `<input webkitdirectory>`) or several files via **Photos…** → `PH.list`, natural filename order, top level only, hidden/non-image files skipped. ‹ › buttons, a jump-to list, and ←/→ while the photo pane has focus (elsewhere arrows still step through notes). Files are opened only when reached; neighbours are kept converted (`PH.cache`), the rest released. `localStorage.nob_photos` keeps, per folder name, the last photo viewed and the ones read (✓) — per browser, names only.
+- Regression set: `ocr-test/` (truth.js, truth2.js, photos) in the session folder.
+- Scripture-detector fixes move to v2.15.

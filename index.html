@@ -105,6 +105,27 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 .v2pane{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-width:0;min-height:0}
 .v2pane .pane-head{position:static;flex:0 0 auto;flex-wrap:wrap}
 .v2pane .rte{min-height:0;flex:1;overflow-wrap:anywhere}
+/* photo pane (replaces My notes while open) */
+#ph-btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.ph-pane.in{animation:phin .22s ease-out}
+@keyframes phin{from{transform:translateX(40px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.ph-pane.in{animation:none}}
+.ph-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.ph-nav{display:flex;align-items:center;gap:6px;padding:7px 10px 0;flex:0 0 auto}
+.ph-nav select{flex:1;min-width:0;padding:4px 8px;font-size:13px}
+.ph-nav .tbtn{font-size:18px;line-height:1;min-width:38px}
+.ph-pane:focus{outline:none}
+.ph-msg{font-size:12.5px;color:var(--muted);flex:1;min-width:140px}
+.ph-view{flex:1;min-height:0;overflow:auto;background:#efeae1;border-radius:0 0 12px 12px;-webkit-overflow-scrolling:touch}
+.ph-stage{position:relative;width:100%;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.ph-stage.look{cursor:grab;touch-action:pan-x pan-y}
+.ph-stage.look:active{cursor:grabbing}
+.ph-stage img{width:100%;display:block;-webkit-touch-callout:none}
+.ph-sel{position:absolute;display:none;border:2px solid var(--accent);background:rgba(140,90,40,.10);pointer-events:none}
+.look .ph-sel{background:none;opacity:.55}
+.ph-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;height:100%;min-height:200px;border:none;background:none;padding:24px;color:var(--ink);font-family:var(--sans);font-size:15px}
+.ph-empty span{font-size:13px;color:var(--muted);max-width:290px;line-height:1.5}
+.ph-pane button:disabled{opacity:.45;cursor:default}
 /* A flex item can't shrink below its longest unbreakable word (min-width:auto). One long URL
    or OCR run in a note preview made the results column balloon and push Details off-screen —
    only when that note was among the rendered results, e.g. filtered to one Charnock volume. */
@@ -2594,6 +2615,7 @@ function renderNotes(){
     el.addEventListener('paste',sanitizePaste);
     el.addEventListener('keydown',rteShortcut)});
   PANE_OWNER=CUR;
+  phAttach();
   paneSearchHits();
   renderNotesList(_scroll);
   if(!UI.detHidden)wireDetPanel();
@@ -2725,9 +2747,9 @@ function renderNotesList(keepScroll){
 
 function panesHtml(){
   return `<div class="v2panes">
-    <div class="v2pane"><div class="pane-head"><span class="ttl">Quote</span>${rteBar('q')}</div>
+    <div class="v2pane"><div class="pane-head"><span class="ttl">Quote</span>${rteBar('q')}<button class="tbtn" id="ph-btn" onclick="togglePhoto()" title="read the quotation from a photo of the page">📷&nbsp;Photo</button></div>
       <div class="rte" id="rte-q" contenteditable="true" data-ph="Paste or type the quotation…"></div></div>
-    <div class="v2pane"><div class="pane-head"><span class="ttl">My notes</span>${rteBar('n')}</div>
+    <div class="v2pane" id="notes-pane"><div class="pane-head"><span class="ttl">My notes</span>${rteBar('n')}</div>
       <div class="rte" id="rte-n" contenteditable="true" data-ph="Your thoughts on this passage…" style="font-family:var(--nfont);font-size:var(--nsize)"></div></div>
   </div>`;
 }
@@ -2985,6 +3007,398 @@ addEventListener('click',e=>{
   if(!e.target.closest('.popwrap'))   {const m=$('filters-pop');if(m)m.classList.remove('open');FILTERS_OPEN=false}
 },true);
 
+</script>
+
+<script>
+/* ================= Text from a photo (v2.14) =================
+   Reads a boxed part of a page photo on this device (Tesseract.js, no server, no AI) and rebuilds
+   what plain OCR loses: italics, note numbers, indented quotations, verse lines, British quotes.
+   Steps: flatten lighting -> trace each curved line -> straighten it -> read it -> measure lean,
+   raised digits, quote marks and indents from the picture itself -> HTML.
+   Wrapped in a function because its short helper names would clash with the rest of the app. */
+const PH_LIB={tess:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js',
+  heic:'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js',
+  data:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int'};
+function phScript(u,name){return window[name]?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{s.remove();no(new Error('could not load '+u))};document.head.append(s)})}
+const PhotoText=(()=>{
+let THR=135,W=null;const TX=18,SOFT=[0,1];   // TX: letter height, in pixels, given to the reader
+async function getWorker(){if(W)return W;await phScript(PH_LIB.tess,'Tesseract');W=await Tesseract.createWorker('eng',1,{langPath:PH_LIB.data});await W.setParameters({preserve_interword_spaces:'0'});return W}
+async function stop(){const w=W;W=null;if(w)await w.terminate()}
+async function loadImg(src,scale){const im=new Image();im.src=src;await im.decode();
+  const c=document.createElement('canvas');c.width=im.width*scale;c.height=im.height*scale;
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);return c;}
+// grey + divide by local paper brightness (removes shadows, bleed-through, wood)
+function flatten(c){const w=c.width,h=c.height,x=c.getContext('2d'),d=x.getImageData(0,0,w,h),n=w*h,g=new Float32Array(n);
+  for(let i=0;i<n;i++)g[i]=.3*d.data[4*i]+.59*d.data[4*i+1]+.11*d.data[4*i+2];
+  // background = blurred block-wise 85th percentile
+  const B=Math.round(w/50),bw=Math.ceil(w/B),bh=Math.ceil(h/B),bg=new Float32Array(bw*bh);
+  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const a=[];for(let y=by*B;y<Math.min(h,by*B+B);y+=2)for(let X=bx*B;X<Math.min(w,bx*B+B);X+=2)a.push(g[y*w+X]);a.sort((p,q)=>p-q);bg[by*bw+bx]=a[Math.floor(a.length*.85)]||1;}
+  const out=new Uint8ClampedArray(n),soft=new Uint8ClampedArray(n);
+  for(let y=0;y<h;y++){const fy=Math.max(0,Math.min(bh-1.001,y/B-.5)),y0=fy|0,ty=fy-y0;for(let X=0;X<w;X++){const fx=Math.max(0,Math.min(bw-1.001,X/B-.5)),x0=fx|0,tx=fx-x0;
+    const b=(bg[y0*bw+x0]*(1-tx)+bg[y0*bw+x0+1]*tx)*(1-ty)+(bg[(y0+1)*bw+x0]*(1-tx)+bg[(y0+1)*bw+x0+1]*tx)*ty;
+    let v=g[y*w+X]/Math.max(b,20);soft[y*w+X]=(v-SOFT[0])/(SOFT[1]-SOFT[0])*255;v=(v-.45)/(.88-.45)*255;out[y*w+X]=v;}}
+  for(let i=0;i<n;i++){d.data[4*i]=d.data[4*i+1]=d.data[4*i+2]=out[i];d.data[4*i+3]=255}x.putImageData(d,0,0);return {canvas:c,grey:out,soft,w,h,bg,bw,bh,B};}
+const med=a=>{if(!a.length)return 0;const b=[...a].sort((p,q)=>p-q);return b[b.length>>1]};
+function comps(grey,w,h,box,thr=135){ // connected ink blobs inside box
+  const [X0,Y0,X1,Y1]=box,lab=new Int32Array(w*h),out=[],st=[];let id=0;
+  for(let y=Y0;y<Y1;y++)for(let x=X0;x<X1;x++){const p=y*w+x;if(grey[p]>=thr||lab[p])continue;id++;lab[p]=id;st.push(p);
+    let a=0,x0=x,x1=x,y0=y,y1=y;while(st.length){const q=st.pop(),qx=q%w,qy=(q/w)|0;a++;if(qx<x0)x0=qx;if(qx>x1)x1=qx;if(qy<y0)y0=qy;if(qy>y1)y1=qy;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=qx+dx,ny=qy+dy;if(nx<X0||nx>=X1||ny<Y0||ny>=Y1)continue;const r=ny*w+nx;if(!lab[r]&&grey[r]<thr){lab[r]=id;st.push(r)}}}
+    out.push({id,a,x0,x1,y0,y1,w:x1-x0+1,h:y1-y0+1,cx:(x0+x1)/2,edge:x0<=X0+1||x1>=X1-2||y0<=Y0+1||y1>=Y1-2});}
+  return {list:out,lab};}
+function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let p=i;for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[p][i]))p=j;[A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];
+  for(let j=i+1;j<n;j++){const f=A[j][i]/A[i][i];if(!f)continue;for(let k=i;k<n;k++)A[j][k]-=f*A[i][k];b[j]-=f*b[i];}}
+  const x=Array(n).fill(0);for(let i=n-1;i>=0;i--){let s=b[i];for(let k=i+1;k<n;k++)s-=A[i][k]*x[k];x[i]=s/A[i][i];}return x;}
+function findLines(grey,w,h,box){
+  const C=comps(grey,w,h,box,THR);let L=C.list.filter(c=>c.a>12&&!c.edge);
+  const rough=L.filter(c=>c.h>10&&c.h<90&&c.w<120&&c.a>40);let xh=med(rough.map(c=>c.h));
+  xh=med(rough.filter(c=>c.h>.6*xh&&c.h<1.25*xh).map(c=>c.h));
+  const glyph=L.filter(c=>c.h>=.65*xh&&c.h<=3*xh&&c.w<8*xh&&c.w>.12*xh).sort((a,b)=>a.x0-b.x0);
+  // chain neighbours
+  glyph.forEach((g,i)=>{g.i=i;g.p=i});const find=i=>{while(glyph[i].p!==i)i=glyph[i].p;return i};
+  for(let i=0;i<glyph.length;i++){const a=glyph[i];let best=null,bd=1e9;for(let j=i+1;j<glyph.length;j++){const b=glyph[j];const gap=b.x0-a.x1;if(gap>1.6*xh)break;if(b.cx<=a.cx)continue;
+      const ov=Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0);if(ov<.55*Math.min(a.h,b.h))continue;const d=Math.max(0,gap)+.6*Math.abs(b.y1-a.y1);if(d<bd){bd=d;best=j}}
+    if(best!=null){const r=find(i),s=find(best);if(r!==s)glyph[s].p=r;}}
+  const ch={};glyph.forEach((g,i)=>(ch[find(i)]??=[]).push(g));
+  let chains=Object.values(ch).filter(c=>c.length>=5);
+  const cxm=(box[0]+box[2])/2,sx=(box[2]-box[0])/2,cym=(box[1]+box[3])/2,sy=(box[3]-box[1])/2;
+  const PX=5,PY=4,basis=(x,y)=>{const u=(x-cxm)/sx,v=(y-cym)/sy,o=[];for(let a=1;a<=PX;a++)for(let b=0;b<PY;b++)o.push(u**a*v**b);return o};
+  let co=null;const f=(x,y)=>{if(!co)return 0;const b=basis(x,y);let s=0;for(let i=0;i<b.length;i++)s+=co[i]*b[i];return s};
+  function fit(groups,tol){const n=PX*PY,A=Array.from({length:n},()=>Array(n).fill(0)),B=Array(n).fill(0);
+    for(const g of groups){let pts=g.map(c=>({b:basis(c.cx,c.y1),y:c.y1,r:c.y1-f(c.cx,c.y1)}));
+      if(tol){const srt=pts.map((p,i)=>[g[i].cx,p]).sort((a,b)=>a[0]-b[0]).map(a=>a[1]);const mm=srt.map((p,i)=>med(srt.slice(Math.max(0,i-6),i+7).map(q=>q.r)));pts=srt.filter((p,i)=>Math.abs(p.r-mm[i])<tol)}
+      if(pts.length<4)continue;const mb=Array(n).fill(0);let my=0;pts.forEach(p=>{p.b.forEach((v,i)=>mb[i]+=v/pts.length);my+=p.y/pts.length});
+      for(const p of pts){const q=p.b.map((v,i)=>v-mb[i]);for(let i=0;i<n;i++){B[i]+=q[i]*(p.y-my);for(let j=0;j<n;j++)A[i][j]+=q[i]*q[j]}}}
+    for(let i=0;i<n;i++)A[i][i]+=.02;co=solve(A,B);}
+  // descenders bias the first fit little; tighten progressively
+  fit(chains,0);for(const t of [.5,.35,.3,.25,.25,.25])fit(chains,t*xh);
+  // re-cluster everything in flattened coordinate
+  const chains0=chains;let lines=[];for(let pass=0;pass<3;pass++){
+    glyph.forEach(g=>g.v=g.y1-f(g.cx,g.y1));
+    const seeds=[];chains.slice().sort((a,b)=>b.length-a.length).forEach(c=>{const v=med(c.map(g=>g.v));const s=seeds.find(s=>Math.abs(s.v-v)<.8*xh);if(!s)seeds.push({v,n:c.length})});
+    seeds.sort((a,b)=>a.v-b.v);lines=seeds.map(s=>({v:s.v,g:[]}));
+    const base0=chains0.map(c=>({c,v:med(c.map(g=>g.v))}));const near=(v,t)=>{let b=null,bd=t*xh;for(const l of lines){const d=Math.abs(l.v-v);if(d<bd){bd=d;b=l}}return b};
+    glyph.forEach(g=>g.ln=null);base0.forEach(({c,v})=>{const l=near(v,.75);if(l)c.forEach(g=>{if(Math.abs(g.v-v)<.9*xh)g.ln=l})});
+    glyph.forEach(g=>{if(g.ln)g.ln.g.push(g)});glyph.forEach(g=>{if(g.ln)return;let b=null,bd=.75*xh;for(const l of lines){const d=Math.abs(l.v-g.v);if(d<bd){bd=d;b=l}}if(b)b.g.push(g)});
+    lines=lines.filter(l=>l.g.length>=2);lines.forEach(l=>{const m=l.g.map(g=>g.v).sort((a,b)=>a-b);l.v=med(m)});
+    chains=lines.map(l=>l.g);fit(chains,.35*xh);fit(chains,.25*xh);
+  }
+  glyph.forEach(g=>g.v=g.y1-f(g.cx,g.y1));
+  lines.forEach(l=>{l.v=med(l.g.map(g=>g.v));const ok=l.g.filter(g=>Math.abs(g.v-l.v)<.3*xh);l.v=med(ok.map(g=>g.v));
+    // small per-line quadratic correction
+    l.q=[0,0,0];if(ok.length>12){const A=[[1e-6,0,0],[0,.5,0],[0,0,.5]],B=[0,0,0];ok.forEach(g=>{const u=(g.cx-cxm)/sx,q=[1,u,u*u];for(let i=0;i<3;i++){B[i]+=q[i]*(g.v-l.v);for(let j=0;j<3;j++)A[i][j]+=q[i]*q[j]}});l.q=solve(A,B)}
+    const qf=x=>{const u=(x-cxm)/sx;return l.v+l.q[0]+l.q[1]*u+l.q[2]*u*u};
+    const rs=l.g.map(g=>({x:g.cx,r:g.v-qf(g.cx)})).sort((a,b)=>a.x-b.x);const kn=[];for(let i=0;i<rs.length;i+=4){const win=rs.slice(Math.max(0,i-5),i+6),m=med(win.map(q=>q.r));kn.push({x:rs[i].x,r:win.length>7?Math.max(-.6*xh,Math.min(.6*xh,m)):0})}
+    const loc=x=>{if(!kn.length)return 0;let a=0,b=0;for(const k of kn){const t=Math.exp(-(((k.x-x)/(3*xh))**2));a+=t*k.r;b+=t}return b>1e-6?a/b:0};
+    l.base=x=>{const k=qf(x)+loc(x);let y=k;for(let i=0;i<6;i++)y=k+f(x,y);return y};
+    const wide=l.g.filter(g=>Math.abs(g.v-l.v)<.62*xh&&!(g.v<l.v-.3*xh));l.x0=Math.min(...wide.map(g=>g.x0));l.x1=Math.max(...wide.map(g=>g.x1));
+    l.xh=med(ok.filter(g=>g.h<1.3*xh).map(g=>g.h))||xh;});
+  for(let it=0;it<2;it++){const src=C.lab.slice();for(let y=box[1]+1;y<box[3]-1;y++)for(let x=box[0]+1;x<box[2]-1;x++){const p=y*w+x;if(src[p]||grey[p]>250)continue;C.lab[p]=src[p-1]||src[p+1]||src[p-w]||src[p+w]}}
+  return {lines,xh,glyph,all:L,lab:C.lab};}
+function stretchMap(P){const {lines,xh}=P,sx=[],N=14;const X0=Math.min(...lines.map(l=>l.x0)),X1=Math.max(...lines.map(l=>l.x1)),bins=Array.from({length:N},()=>[]);
+  lines.forEach(l=>l.g.forEach(g=>{if(g.h>.8*l.xh&&g.h<1.2*l.xh&&g.w>.4*xh&&g.w<1.5*xh)bins[Math.min(N-1,Math.floor((g.cx-X0)/(X1-X0+1)*N))].push(g.w/g.h)}));
+  let m=bins.map(med);const ref=med(m.filter(v=>v));m=m.map(v=>v||ref);m=m.map((v,i)=>(m[Math.max(0,i-1)]+2*v+m[Math.min(N-1,i+1)])/4);
+  return x=>{const t=Math.max(0,Math.min(N-1.001,(x-X0)/(X1-X0+1)*N-.5)),i=t|0;return Math.max(.95,Math.min(1.7,ref/(m[i]*(1-(t-i))+m[i+1]*(t-i))))};}
+function strip(P,l,owner,erase,xa,xb){const {f,lab,xh}=P,U=P.up,A=Math.round(2.1*xh),D=Math.round(1*xh),pad=20;
+  const map=[];let X=xa;while(X<xb){map.push(X);X+=1/P.st(X)}const w=map.length+2*pad,h=A+D+2*pad,o=new Uint8ClampedArray(w*h).fill(255),so=new Uint8ClampedArray(w*h).fill(255);
+  for(let i=0;i<map.length;i++){const sx=map[i],b=l.base(sx),x0=sx|0,tx=sx-x0;for(let j=-A;j<D;j++){const sy=b+j,y0=sy|0,ty=sy-y0;if(y0<1||y0>=f.h-2)continue;const p=y0*f.w+x0;
+      let id=0;for(const q of [p,p+1,p+f.w,p+f.w+1,p-1,p-f.w])if(lab[q]){id=lab[q];break}
+      if(id&&(erase.has(id)||(owner.has(id)&&owner.get(id)!==l)))continue;
+      const bl=a=>(a[p]*(1-tx)+a[p+1]*tx)*(1-ty)+(a[p+f.w]*(1-tx)+a[p+f.w+1]*tx)*ty;o[(j+A+pad)*w+i+pad]=bl(f.grey);so[(j+A+pad)*w+i+pad]=bl(f.soft)}}
+  return {o,so,w,h,pad,base:A+pad,map};}
+function toCanvas(s,k=1){const c=document.createElement('canvas');c.width=s.w;c.height=s.h;const d=new ImageData(s.w,s.h);for(let i=0;i<s.w*s.h;i++){d.data[4*i]=d.data[4*i+1]=d.data[4*i+2]=s.o[i];d.data[4*i+3]=255}c.getContext('2d').putImageData(d,0,0);
+  if(k===1)return c;const e=document.createElement('canvas');e.width=s.w*k;e.height=s.h*k;const x=e.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,e.width,e.height);return e;}
+function slant(s,x0,x1,xh){ // degrees of lean of the strokes between x0..x1
+  const top=Math.max(0,Math.round(s.base-1.7*xh)),bot=Math.min(s.h-1,Math.round(s.base+.5*xh));x0=Math.max(0,x0|0);x1=Math.min(s.w-1,x1|0);let best=-1,ba=0;const W=x1-x0+80,sc=[];
+  for(let a=-12;a<=26;a+=1){const t=Math.tan(a*Math.PI/180),col=new Float32Array(W);for(let y=top;y<=bot;y++){const sh=(s.base-y)*t;for(let x=x0;x<=x1;x++){const v=255-s.o[y*s.w+x];if(v<60)continue;const X=x-x0+40-sh,i=X|0;if(i<0||i>=W-1)continue;col[i]+=v*(1-(X-i));col[i+1]+=v*(X-i)}}
+    let q=0;for(let i=1;i<W;i++){const d=col[i]-col[i-1];q+=d*d}sc.push(q);if(q>best){best=q;ba=a}}slant.sc=sc;return ba;}
+function slantSegs(s,segs,xh){let tot=null;for(const [a,b] of segs){slant(s,a,b,xh);const q=slant.sc;tot=tot?tot.map((v,i)=>v+q[i]):q.slice()}let bi=0;tot.forEach((v,i)=>{if(v>tot[bi])bi=i});return bi-12}
+async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await loadImg(src,scale),f=flatten(c),bx=box.map(v=>Math.round(v*scale)),PAD=70,P={c,f,...findLines(f.grey,f.w,f.h,[bx[0],Math.max(0,bx[1]-PAD),bx[2],Math.min(f.h,bx[3]+PAD)])},{xh,all}=P;
+  // a hand-drawn box may slice a line: look a little beyond it, keep lines that are mostly inside
+  const inside=y=>y>bx[1]&&y<bx[3],dead=new Set(),lines=P.lines=P.lines.filter(l=>{const k=l.g.filter(g=>inside(l.base(g.cx)-.5*xh)).length>=.5*l.g.length;if(!k)l.g.forEach(g=>dead.add(g.id));return k});
+  if(!lines.length)throw new Error('no lines found');const w=await getWorker();P.st=stretchMap(P);
+  const owner=new Map();lines.forEach(l=>l.g.forEach(g=>{const e=(l.base(g.cx)-g.y1)/xh;if(e<.3)owner.set(g.id,l)}));P.owned=new Set(owner.keys());
+  for(const c of all)if(dead.has(c.id)||(!owner.has(c.id)&&(c.y1<bx[1]-xh||c.y0>bx[3]+xh)))owner.set(c.id,null);
+  for(const c of all){if(owner.has(c.id))continue;let b=null,bd=1.7;const cy=(c.y0+c.y1)/2;for(const l of lines){if(c.cx<l.x0-5*xh||c.cx>l.x1+3*xh)continue;const z=(l.base(c.cx)-cy)/xh;const e=c.cx<l.x0-.6*xh?(z>.3?z-.6:9):Math.abs(z-.75);if(e<bd){bd=e;b=l}}owner.set(c.id,b)}
+  const res=[];
+  for(const l of lines){const X=l.xh;l.sup=[];l.quo=[];l.num=[];
+    for(const c of all){if(c.cx<l.x0-4.5*xh||c.cx>l.x1+2.5*xh)continue;const b=l.base(c.cx),el=(b-c.y1)/X,tp=(b-c.y0)/X,hh=c.h/X;if(el<.05||tp>3)continue;
+      if(P.owned.has(c.id)||owner.get(c.id)!==l)continue;
+      if(c.cx<l.x0-.6*xh){if(hh>.4&&hh<1.4&&tp>.7&&tp<3&&c.w<X*1.6&&c.cx>l.x0-4*xh)l.num.push(c);continue}
+      if(hh<=.73&&hh>.3&&c.w<=.4*X&&el>.6&&tp>1.2&&c.h>c.w*1.05)l.quo.push(c);
+      else if(hh<=.65&&hh>.3&&c.w>.4*X&&c.w<.75*X&&el>.75&&el<1.1&&tp>1.2)l.quo.push(c);
+      else if(hh>.62&&hh<1.45&&tp<=2.6&&el>.3&&el<1.25&&tp>1.2&&c.w<1.7*X)l.sup.push(c);
+      else if(hh>.3&&hh<=.62&&el>.6&&tp>1.2&&c.w<.62*X&&c.h>c.w*1.05)l.quo.push(c);}
+    {const near=all.filter(c=>{if(c.cx<l.x0-xh||c.cx>l.x1+2*xh)return false;const e=(l.base(c.cx)-c.y1)/X;return e<.3&&e>-1&&(l.base(c.cx)-c.y0)/X>.05});const S=new Set(l.sup);
+      const bad=c=>near.some(o=>!S.has(o)&&Math.min(o.x1,c.x1)-Math.max(o.x0,c.x0)>.12*X)||near.some(o=>!S.has(o)&&o.x0>=c.x1-2&&o.x0-c.x1<.22*X&&o.h>.6*X)||near.some(o=>!S.has(o)&&c.x0-o.x1<=1&&c.x0-o.x1>-4&&o.h>.8*X);
+      l.sup=l.sup.filter(c=>!bad(c));l.quo=l.quo.filter(c=>!near.some(o=>Math.min(o.x1,c.x1)-Math.max(o.x0,c.x0)>.5*c.w&&o.h>.3*X))}
+    l.quo=l.quo.filter(q=>{const p=l.sup.find(c=>q.x0-c.x1>-3&&q.x0-c.x1<.4*X&&c.h>.73*X);if(p){l.sup.push(q);return false}return true});l.sup.sort((a,b)=>a.x0-b.x0);const gs=[];l.sup.forEach(c=>{const g=gs[gs.length-1];if(g&&c.x0-g.x1<.85*xh){g.c.push(c);g.x1=c.x1}else gs.push({c:[c],x0:c.x0,x1:c.x1})});l.supg=gs;}
+  async function num(l,cs){const t=await num1(l,cs);if(t.length===cs.length)return t;
+    // read digit by digit; a tall thin mark is a 1
+    if(cs.every(c=>c.w/c.h<.34))return '1'.repeat(cs.length);if(t)return t;let s='';for(const c of cs){let d='';if(!d&&cs.length>1)d=await num1(l,[c]);if(d.length!==1)return t;s+=d}return s}
+  async function num1(l,cs){const x0=Math.min(...cs.map(c=>c.x0))-6,x1=Math.max(...cs.map(c=>c.x1))+6,keep=new Set(cs.map(c=>c.id));const y0=Math.min(...cs.map(c=>c.y0))-2,y1=Math.max(...cs.map(c=>c.y1))+2,k=2,p=24;
+    const W=x1-x0,H=y1-y0,o=new Uint8ClampedArray((W+2*p)*(H+2*p)).fill(255);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const q=(y0+y)*P.f.w+x0+x;let near=false;for(const z of [q,q+1,q-1,q+P.f.w,q-P.f.w])if(keep.has(P.lab[z]))near=true;if(near)o[(y+p)*(W+2*p)+x+p]=P.f.soft[q]}
+    let best='';for(const [m,kk] of (cs.length===1?[['10',1.5],['8',1.5],['7',2],['13',1]]:[['8',1.5],['7',2],['7',1],['13',1.5]])){await w.setParameters({tessedit_pageseg_mode:m});const r=await w.recognize(toCanvas({o,w:W+2*p,h:H+2*p},kk));const t=r.data.text.replace(/\D/g,'');if(t.length===cs.length)return t;if(t&&!best)best=t}return best}
+  await w.setParameters({tessedit_char_whitelist:'0123456789'});
+  for(const l of lines){const ok=[];for(const g of l.supg){g.raw=await num(l,g.c);g.n=g.raw;const nx=l.g.filter(o=>P.owned.has(o.id)&&o.x0>g.x1-2).reduce((m,o)=>Math.min(m,o.x0),1e9)-g.x1;const free=nx>.45*xh;if(free||(g.raw.length===g.c.length&&nx>.25*xh))ok.push(g)}l.supg=ok;l.sup=ok.flatMap(g=>g.c)}
+  await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
+  let at=0;for(const l of lines){if(tick)tick(++at,lines.length);const er=new Set([...l.sup,...l.num].map(c=>c.id));const xb=Math.max(l.x1,...l.quo.map(c=>c.x1))+.5*xh;
+    const s=l.s=strip(P,l,owner,er,l.x0-.5*xh,xb);const K=TX/xh;const r=await w.recognize(toCanvas({...s,o:s.so},K),{}, {blocks:true});
+    const ws=[];for(const b of r.data.blocks||[])for(const p of b.paragraphs)for(const q of p.lines)for(const k of q.words)ws.push({t:k.text,x0:k.bbox.x0/K,x1:k.bbox.x1/K,conf:k.confidence,sy:k.symbols.map(y=>({t:y.text,x0:y.bbox.x0/K,x1:y.bbox.x1/K}))});
+    const inv=x=>{let lo=0,hi=s.map.length-1;while(lo<hi){const m=(lo+hi)>>1;if(s.map[m]<x)lo=m+1;else hi=m}return lo+s.pad};l.inv=inv;
+    ws.forEach(k=>{const good=k.sy.filter(y=>!/[vwxyzVWXYZAMKk.,;:!?'‘’“”"\-–—…()\[\]\/s]/.test(y.t));const n=good.length;let segs=[];for(const y of k.sy){if(!good.includes(y))continue;const q=segs[segs.length-1];if(q&&y.x0-q[1]<4)q[1]=y.x1;else segs.push([y.x0,y.x1])}k.up=n;k.sl=n?slantSegs(s,segs,l.xh):0});l.words=ws;}
+  // footnote / reference numbers
+  await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789'});
+  for(const l of lines){if(l.num.length){l.num.sort((a,b)=>a.x0-b.x0);l.nn=await num(l,l.num)}}
+  await w.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'3'});
+  return P;}
+
+function build(P){const {lines,xh}=P;
+  // median lean of upright words nearby
+  lines.forEach(l=>l.words.forEach(k=>{k.len=(k.t.match(/[A-Za-z0-9]/g)||[]).length}));
+  // how far do italics lean in THIS typeface?
+  const TI=P.TI=(()=>{const a=lines.flatMap(l=>l.words.filter(k=>k.up>=2).map(k=>k.sl));if(a.filter(v=>v>=11).length>=4)return 11;const lo=a.filter(v=>v>=5&&v<11).length,mid=a.filter(v=>v>=2&&v<5).length;let run=0,mx=0;lines.forEach(l=>{run=0;l.words.forEach(k=>{if(k.up<2)return;if(k.sl>=5)run++;else run=0;mx=Math.max(mx,run)})});return lo>=5&&mx>=3&&mid<.14*a.length?4.5:11})();
+  lines.forEach(l=>{const W=l.words;W.forEach(k=>{k.it=k.up>=2||(k.up===1&&k.len<=2&&k.sl>=TI+2)?k.sl>=TI:null});
+    // undecided words follow their neighbours
+    const known=W.map(k=>k.it);W.forEach((k,i)=>{if(k.it!==null)return;let a=null,b=null;for(let j=i-1;j>=0&&a===null;j--)a=known[j];for(let j=i+1;j<W.length&&b===null;j++)b=known[j];k.it=k.len?((a===null?b:a)&&(b===null?a:b))||false:!!a})});
+  lines.forEach(l=>{const W=l.words;
+    // quotation marks: position decides, shape breaks ties
+    W.forEach(k=>{k.t=k.t.replace(/[“"]/g,m=>m).replace(/[*`]/g,'‘').replace(/'/g,'’').replace(/\.\.\./g,'…').replace(/\|/g,'I')});
+    for(const q of l.quo){const x=l.inv(q.cx);let k=W.find(k=>x>=k.x0-3&&x<=k.x1+3)||null;const left=W.filter(k=>k.x1<x).pop(),right=W.find(k=>k.x0>x);
+      if(!k){if(left&&x-left.x1<.5*xh)k=left;else if(right&&right.x0-x<.6*xh)k=right;else continue}
+      (k.q??=[]).push([x,q.w>.42*l.xh?2:1])}
+    W.forEach(k=>{if(!k.q)return;const body=k.t.replace(/^[‘’“”„]+/,'');let core=body.replace(/[‘’“”]+$/,'');const hadTail=/[‘’“”]+$/.test(body),hadHead=body!==k.t;
+      const syms=k.sy.filter(s=>!/[‘’“”"'*`]/.test(s.t));if(!syms.length)return;let head=0,tail=0;for(const [x,wt] of k.q){const S0=syms[0],S1=syms[syms.length-1];if(x<(S0.x0*2+S0.x1)/3)head+=wt;else if(x>S1.x0+(S1.x1-S1.x0)*.5)tail+=wt;
+        else{ // inside a word
+          let i=0;while(i<syms.length&&(syms[i].x0+syms[i].x1)/2<x)i++;if(!/[‘’]/.test(core)&&i<core.length&&/^(s|t|d|ll|re|ve|m)[^a-z]*$/.test(core.slice(i)))core=core.slice(0,i)+'’'+core.slice(i)}}
+      const tq=k.t.match(/^[‘’“”„]*/)[0].length,te=(body.match(/[‘’“”]+$/)||[''])[0].length;head=Math.max(head,tq?(/[“"]/.test(k.t.slice(0,tq))&&!head?2:1):0);tail=Math.max(tail,te?(/[”"]/.test(body.slice(-te))&&!tail?2:1):0);const dq=k.q.length>=2&&/[“”]/.test(k.t);core=core.replace(/^["]+/,'');k.t=(head>=2?'“':head?'‘':'')+core.replace(/[‘]/g,'’')+(tail>=2?'”':tail?'’':'')});
+    W.forEach(k=>{k.t=k.t.replace(/^’(?=[A-Za-z])/,'‘').replace(/^‘(?=(em|tis|twas|twere|twill|til|twixt)\b)/i,'’').replace(/([.,?!;:a-z])“$/,'$1’').replace(/([.,?!a-z])‘$/,'$1’')});});
+  lines.forEach(l=>{const o=[];for(const k of l.words){const p=o[o.length-1];if(/^[.…·•,]+$/.test(k.t)&&!/^,$/.test(k.t)){if(p&&p.dots){p.dots++;continue}o.push({...k,dots:k.t.length+(k.t.includes('…')?2:0),t:'…'})}else o.push(k)}l.words=o.filter(k=>!k.dots||k.dots>=2);
+    l.words=l.words.filter(k=>!( !/[A-Za-z0-9]/.test(k.t)&&!/^[–—…-]$/.test(k.t) || (!/[A-Za-z0-9]/.test(k.t)&&l.supg.some(g=>{const a=l.inv(g.x0)-6,b=l.inv(g.x1)+8;return k.x0<b&&k.x1>a}))));
+    l.words.forEach(k=>{k.t=k.t.replace(/—/g,'–').replace(/[>®«»©°§™\\~^]+/g,'').replace(/([’.,])[?!]?’$/,'$1’').replace(/’["’]+$/,'’').replace(/([.,?!;:])"’?$/,'$1’')})});
+  // a closing double mark with no opening one is a misread single mark
+  {const cnt=c=>lines.reduce((s,l)=>s+l.words.filter(k=>k.t.startsWith(c)).length,0);let open=cnt('“')>cnt('‘')?1e6:0;lines.forEach(l=>l.words.forEach(k=>{k.t=[...k.t].map(c=>{if(c==='“'){open++;return c}if(c==='”'){if(open>0){open--;return c}return '’'}return c}).join('')}))}
+  // note numbers must run in sequence
+  const feet=lines.filter(l=>l.nn!=null),fv=lines.indexOf(feet[0]);P.foot=fv<0?1e9:fv;
+  function seq(items){if(!items.length)return;let bs=-1,bo=0;for(let o=0;o<400;o++){let s=0;items.forEach((it,i)=>{const t=String(o+i);if(it.n===t)s+=3;else if(it.n&&it.n.length===t.length)[...t].forEach((c,j)=>{if(c===it.n[j])s+=1});});if(s>bs){bs=s;bo=o}}items.forEach((it,i)=>{it.raw=it.n;it.n=String(bo+i)});return bs}
+  const refs=lines.flatMap((l,i)=>i<P.foot?l.supg:[]);const fl=feet.map(l=>({l,n:l.nn}));P.refRaw=refs.map(r=>r.n);P.footRaw=fl.map(r=>r.n);
+  {const vote=(items,o)=>items.reduce((s,it,i)=>{const t=String(o+i);return s+(it.n===t?3:(it.n&&it.n.length===t.length?[...t].filter((c,j)=>c===it.n[j]).length*.8:(it.n&&t.includes(it.n)?.4:0)))},0);let bs=-1,bo=1,b2=-1;for(let o=1;o<600;o++){const s=vote(refs,o)+vote(fl,o);if(s>bs){b2=bs;bs=s;bo=o}else if(s>b2)b2=s}P.margin=bs-b2;
+   const all=[...refs,...fl],hit=[...refs.map((r,i)=>r.n===String(bo+i)),...fl.map((r,i)=>r.n===String(bo+i))].filter(Boolean).length;P.trust=(hit>=2&&P.margin>=1.5)||(hit>=1&&hit===all.length);
+   // never invent: only repair numbers when others on the page confirm the sequence
+   if(P.trust){refs.forEach((it,i)=>it.n=String(bo+i));fl.forEach((it,i)=>it.n=String(bo+i))}else all.forEach(it=>{if(!it.n)it.n='?'});P.agree=refs.length===fl.length}fl.forEach(o=>o.l.no=o.n);
+  // left margin of the body, allowing for page tilt
+  const bi=lines.map((l,i)=>i).filter(i=>i<P.foot);let bm=null,bn=-1;for(const i of bi)for(const j of bi){if(j<=i)continue;const a=lines[i],b=lines[j],m=(b.x0-a.x0)/(b.v-a.v);if(Math.abs(m)>.12)continue;const c=bi.filter(k=>Math.abs(lines[k].x0-(a.x0+m*(lines[k].v-a.v)))<.45*xh).length-0.3*bi.filter(k=>lines[k].x0<a.x0+m*(lines[k].v-a.v)-.6*xh).length*4;if(c>bn){bn=c;bm=v=>a.x0+m*(v-a.v)}}
+  let rm=null,rn=-1;for(const i of bi)for(const j of bi){if(j<=i)continue;const a=lines[i],b=lines[j],m=(b.x1-a.x1)/(b.v-a.v);if(Math.abs(m)>.12)continue;const c=bi.filter(k=>Math.abs(lines[k].x1-(a.x1+m*(lines[k].v-a.v)))<.5*xh).length;if(c>rn){rn=c;rm=v=>a.x1+m*(v-a.v)}}
+  const gaps=[];lines.forEach((l,i)=>{l.ind=bm?(l.x0-bm(l.v))/xh:0;l.rin=rm?(rm(l.v)-l.x1)/xh:0;if(i)gaps.push(l.v-lines[i-1].v)});const mg=med(gaps);
+  lines.forEach((l,i)=>{l.gap=i?(l.v-lines[i-1].v)/mg:9;l.body=i<P.foot;const h=l.g.map(g=>g.h).filter(v=>v>1.3*l.xh);l.cap=h.length>4?med(h):0;});
+  lines.forEach((l,i)=>{const near=k=>k&&k.body&&k.ind>.75;l.head=l.body&&l.ind>4&&l.rin>4&&!(near(lines[i-1])&&l.gap<1.3)&&!(near(lines[i+1])&&lines[i+1].gap<1.3)});
+  // quotations set off only by smaller type
+  {const seg=[];lines.forEach((l,i)=>{if(!l.body)return;if(!seg.length||l.gap>1.12)seg.push([]);seg[seg.length-1].push(l)});const cap=s=>{const c=s.map(l=>l.cap).filter(v=>v);return c.length?c.reduce((a,b)=>a+b)/c.length:0};
+   seg.forEach((s,i)=>{const c=cap(s),n=[seg[i-1],seg[i+1]].filter(Boolean).map(cap).filter(v=>v);if(s.length>=2&&c&&n.length&&n.every(v=>c<.945*v))s.forEach(l=>l.small=true);})}
+  // running head: lines above the body that hold a page number / sit alone far above
+  let s=0;while(s<3&&s<lines.length&&!lines[s].head&&lines[s].ind>3&&lines[s].words.length<7)s++;
+  for(let i=s;i<s+2&&i<lines.length;i++)if(/^\W*\d{1,4}\W*$/.test(lines[i].words.map(k=>k.t).join(' ')))s=i+1;
+  if(lines[s]&&lines[s].words.length<8&&lines[s].words.filter(k=>k.it).length>=2&&s<2)s++;
+  const paras=[];for(let i=s;i<lines.length;i++){const l=lines[i],pv=lines[i-1],nx=lines[i+1];
+    l.block=l.small||l.body&&!l.head&&l.ind>.75&&((pv&&i>s&&pv.block&&l.gap<1.45)||(nx&&nx.body&&nx.ind>.75&&nx.gap<1.45&&l.gap>1.15));
+    let type=l.head?'h':!l.body?'f':l.block?'q':'p';const last=paras[paras.length-1];
+    const start=!last||last.type!==type||type==='h'||(type==='f'&&l.no!=null)||(type==='p'&&(l.ind>.75||l.gap>1.45));
+    if(start)paras.push({type,no:l.no,tok:[]});const p=paras[paras.length-1];(p.ln??=[]).push(l);if(p.tok.length)p.tok.push({nl:1});
+    const items=[...l.words.map(k=>({x:k.x0,k})),...(l.body?l.supg.map(g=>({x:l.inv((g.x0+g.x1)/2),g})):[])].sort((a,b)=>a.x-b.x);
+    items.forEach((t,j)=>{if(t.g){const lastw=p.tok.filter(z=>!z.sup).pop();p.tok.push({sup:t.g.n})}else p.tok.push({t:t.k.t,it:t.k.it,eol:j===items.length-1})});}
+  // verse keeps its lines
+  paras.forEach(p=>{p.verse=p.type==='q'&&p.ln.length>1&&p.ln.filter(l=>l.rin>4).length>=p.ln.length-(p.ln.length>4?1:0);if(!p.verse)p.tok=p.tok.filter(t=>!t.nl)});
+  return paras;}
+function toMark(paras){return paras.map(p=>{let s='',it=false;const T=p.tok;const all=paras.map(q=>q.tok.map(t=>t.t||'').join(' ')).join(' ');
+  for(let i=0;i<T.length;i++){const t=T[i];if(t.nl){s=s.trimEnd()+' ⏎ ';continue}if(t.sup!=null){s=s.replace(/ $/,'');s+='{'+t.sup+'} ';continue}
+    let a=t.t;if(t.it&&!it){const m=a.match(/^[‘“(]*/)[0];s+=m+'_';a=a.slice(m.length);it=true}
+    else if(!t.it&&it){s=s.replace(/([.,;:)’”?!]*) $/,'_$1 ');it=false}
+    if(t.eol&&/[A-Za-z0-9][-‐]$/.test(a)&&T[i+1]&&T[i+1].t){const nx=T[i+1].t;const stem=a.slice(0,-1).replace(/^\W+/,'');s+=(/\d-$/.test(a)||new RegExp(stem+'-'+nx.replace(/\W.*$/,''),'i').test(all))?a:a.slice(0,-1);continue}
+    s+=a+' ';}
+  s=s.trim();if(it)s=s.replace(/([.,;:)’”?!]*)$/,'_$1');return ({h:'# ',q:'> ',f:'^'+p.no+' ',p:''})[p.type]+s}).join('\n')}
+const SUP='⁰¹²³⁴⁵⁶⁷⁸⁹',up=n=>[...n].map(c=>SUP[+c]??c).join('');
+function toHtml(m){const e=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/ ⏎ /g,'<br>').replace(/_([^_]+)_/g,'<i>$1</i>').replace(/\{([\d?]+)\}/g,(_,n)=>n==='?'?'[note?]':up(n));
+  return m.split('\n').map(l=>l.startsWith('> ')?'<blockquote><p>'+e(l.slice(2))+'</p></blockquote>':l.startsWith('# ')?'<p><b>'+e(l.slice(2))+'</b></p>':/^\^/.test(l)?'<p>'+e(l.replace(/^\^(\w*) /,(_,n)=>/^\d+$/.test(n)?up(n)+' ':''))+'</p>':'<p>'+e(l)+'</p>').join('')}
+
+const scaleFor=(w,h)=>Math.min(3000/Math.min(w,h),4500/Math.max(w,h));   // same letter size whatever the camera
+// average confidence, longer words counting more: about 90 for a readable page, far lower for a sideways one
+const sureness=P=>{let a=0,b=0;P.lines.forEach(l=>l.words.forEach(k=>{a+=k.conf*k.t.length;b+=k.t.length}));return b?a/b:0};
+async function mark(src,box,w,h,tick){const P=await readPage(src,box,scaleFor(w,h),tick);api.sure=sureness(P);if(api.sure<55)throw Object.assign(new Error('unreadable'),{unsure:true});return toMark(build(P)).replace(/’’(?=[a-z])/g,'’')}
+const api={mark,stop,sure:0,read:async(...a)=>toHtml(await mark(...a))};return api;
+})();
+
+/* ---- the photo pane: takes the place of "My notes" while it is open ----
+   The element is built once and re-attached after every renderNotes(), so the photo, zoom and
+   box survive opening Details, switching notes, etc. The notes pane stays in the DOM (hidden)
+   because syncPanes() needs both boxes. The photo is never uploaded or saved. */
+const PH={open:false,el:null,url:null,box:null,zoom:1,look:false,busy:false,job:0,undo:null,st:[0,0],list:[],i:0,folder:'',cache:new Map()};
+const phq=s=>PH.el.querySelector(s);
+function phMsg(t){if(PH.el)phq('.ph-msg').textContent=t}
+function phBuild(){
+  const d=document.createElement('div');d.className='v2pane ph-pane';d.id='ph-pane';d.tabIndex=-1;
+  d.innerHTML=`<div class="pane-head"><span class="ttl">Photo</span>
+      <button class="btn sm sec" data-a="choose" title="Open one photo, or several">Photos…</button>
+      <button class="btn sm sec" data-a="folder" title="Open a folder of photos and step through them">Folder…</button>
+      <button class="tbtn" data-a="rot" title="Turn the photo a quarter turn">↻</button>
+      <button class="tbtn" data-a="out" title="Zoom out">−</button>
+      <button class="tbtn" data-a="in" title="Zoom in">+</button>
+      <button class="tbtn" data-a="fit" title="Show the whole width of the photo">Fit</button>
+      <button class="btn sm sec" data-a="close" title="Close the photo and show your notes again">✕ Back to notes</button>
+      <input type="file" accept="image/*,.heic,.heif" aria-label="Choose photos" multiple hidden><input type="file" aria-label="Choose a folder of photos" webkitdirectory hidden></div>
+    <div class="ph-nav"><button class="tbtn" data-a="prev" title="Previous photo (← when the photo pane is active)" aria-label="Previous photo">‹</button>
+      <select aria-label="Go to photo"></select>
+      <button class="tbtn" data-a="next" title="Next photo (→ when the photo pane is active)" aria-label="Next photo">›</button></div>
+    <div class="ph-bar"><button class="btn sm" data-a="read">Read into quote</button>
+      <button class="btn sm sec" data-a="mode" title="Draw a new box around the text you want">Select text</button>
+      <button class="btn sm sec" data-a="undo">Undo insert</button>
+      <span class="ph-msg" role="status"></span></div>
+    <div class="ph-view"><div class="ph-empty"><b>Open a photo of the page</b><div><button class="btn sm" data-a="choose">Choose photos…</button> <button class="btn sm" data-a="folder">Open a folder…</button></div><span>You can also drop photos here. iPhone photos are fine. They stay on this device and aren’t saved with the note.</span></div>
+      <div class="ph-stage"><img alt="Photo of the page" draggable="false"><div class="ph-sel"></div></div></div>`;
+  PH.el=d;
+  const [file,dir]=d.querySelectorAll('input'),pick=d.querySelector('select');
+  file.onchange=()=>{const f=[...file.files];file.value='';if(f.length)phOpen(f)};
+  dir.onchange=()=>{const f=[...dir.files];dir.value='';if(!f.length)return;   // top level only, like the picker below
+    phOpen(f.filter(x=>x.webkitRelativePath.split('/').length===2),f[0].webkitRelativePath.split('/')[0])};
+  pick.onchange=()=>{phGo(+pick.value);d.focus({preventScroll:true})};
+  // arrows change photo only while the photo pane has the focus; elsewhere they still step through notes
+  d.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right)$/.test(e.key)||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target===pick||PH.list.length<2)return;
+    e.preventDefault();e.stopPropagation();phGo(PH.i+(e.key==='ArrowLeft'?-1:1))});
+  d.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
+    if(b.dataset.a!=='close')d.focus({preventScroll:true});
+    ({choose:()=>file.click(),folder:()=>phFolder(dir),prev:()=>phGo(PH.i-1),next:()=>phGo(PH.i+1),rot:phRotate,out:()=>phZoom(PH.zoom/1.3),in:()=>phZoom(PH.zoom*1.3),fit:()=>phZoom(1),
+      close:()=>togglePhoto(false),read:phRead,mode:()=>{PH.look=false;phState();phMsg('Drag a box around the text you want.')},undo:phUndo})[b.dataset.a]()});
+  const view=d.querySelector('.ph-view'),stage=d.querySelector('.ph-stage'),img=d.querySelector('img');
+  view.addEventListener('scroll',()=>{if(d.isConnected)PH.st=[view.scrollLeft,view.scrollTop]});
+  d.addEventListener('dragover',e=>e.preventDefault());
+  d.addEventListener('drop',e=>{e.preventDefault();const f=[...e.dataTransfer.files];if(f.length)phOpen(f)});
+  let from=null,pan=null;
+  const at=e=>{const r=img.getBoundingClientRect(),k=img.naturalWidth/r.width;
+    return[Math.max(0,Math.min(r.width,e.clientX-r.left))*k,Math.max(0,Math.min(r.height,e.clientY-r.top))*k]};
+  stage.addEventListener('pointerdown',e=>{if(!PH.url||PH.busy||e.button||!e.isPrimary)return;d.focus({preventScroll:true});
+    if(PH.look){if(e.pointerType==='mouse'){pan=[e.clientX+view.scrollLeft,e.clientY+view.scrollTop];stage.setPointerCapture(e.pointerId)}return}
+    from=at(e);stage.setPointerCapture(e.pointerId)});
+  stage.addEventListener('pointermove',e=>{
+    if(pan){view.scrollLeft=pan[0]-e.clientX;view.scrollTop=pan[1]-e.clientY;return}
+    if(!from)return;const p=at(e);PH.box=[Math.min(from[0],p[0]),Math.min(from[1],p[1]),Math.max(from[0],p[0]),Math.max(from[1],p[1])];phBox()});
+  const end=()=>{pan=null;if(!from)return;from=null;
+    if(PH.box&&(PH.box[2]-PH.box[0]<50||PH.box[3]-PH.box[1]<15))PH.box=null;
+    phBox();phState();if(PH.box)phMsg('Press “Read into quote”, or drag again to redraw the box.')};
+  stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
+}
+function phBox(){const s=phq('.ph-sel'),i=phq('img'),b=PH.box;s.style.display=b?'block':'none';if(!b)return;
+  const W=i.naturalWidth/100,H=i.naturalHeight/100;s.style.left=b[0]/W+'%';s.style.top=b[1]/H+'%';s.style.width=(b[2]-b[0])/W+'%';s.style.height=(b[3]-b[1])/H+'%'}
+function phState(){const has=!!PH.url;
+  phq('.ph-empty').style.display=has?'none':'';phq('.ph-stage').style.display=has?'':'none';const many=PH.list.length>1;phq('.ph-bar').style.display=has||PH.busy||many?'':'none';phq('.ph-nav').style.display=many?'':'none';
+  phq('[data-a=prev]').disabled=PH.busy||PH.i<=0;phq('[data-a=next]').disabled=PH.busy||PH.i>=PH.list.length-1;phq('select').disabled=PH.busy;
+  phq('.ph-stage').classList.toggle('look',PH.look);
+  ['rot','out','in','fit'].forEach(a=>phq(`[data-a=${a}]`).disabled=!has||PH.busy);
+  ['choose','folder'].forEach(a=>phq(`.pane-head [data-a=${a}]`).disabled=PH.busy);
+  phq('[data-a=read]').disabled=!PH.box||PH.busy;phq('[data-a=read]').style.display=PH.look?'none':'';
+  phq('[data-a=mode]').style.display=PH.look&&!PH.busy?'':'none';
+  phq('[data-a=undo]').style.display=PH.undo&&PH.undo.target===CUR&&!PH.busy?'':'none'}
+function phZoom(z,keep=true){z=Math.max(1,Math.min(6,z));const v=phq('.ph-view'),k=z/PH.zoom,cx=v.scrollLeft+v.clientWidth/2,cy=v.scrollTop+v.clientHeight/2;
+  PH.zoom=z;phq('.ph-stage').style.width=z*100+'%';if(keep){v.scrollLeft=cx*k-v.clientWidth/2;v.scrollTop=cy*k-v.clientHeight/2}}
+// fill the pane with the boxed text, so it can be read beside the quote
+function phZoomToBox(){const b=PH.box,i=phq('img'),v=phq('.ph-view');if(!b)return;phZoom(i.naturalWidth/((b[2]-b[0])*1.05),false);
+  const k=phq('.ph-stage').clientWidth/i.naturalWidth;v.scrollLeft=b[0]*k-v.clientWidth*.02;v.scrollTop=b[1]*k-12}
+async function phSet(url){PH.url=url;PH.box=null;PH.look=false;
+  const i=phq('img');i.src=url;await i.decode();phZoom(1,false);phq('.ph-view').scrollTop=0;phBox()}
+const phCan=async u=>{const i=new Image();i.src=u;try{await i.decode();return true}catch(e){return false}};
+/* A folder (or several chosen photos) is a list of File objects or file handles; each is opened only
+   when reached. The current photo and its neighbours stay ready, so stepping doesn't wait for HEIC. */
+const PH_TYPES=/\.(jpe?g|png|hei[cf]|webp|gif|bmp|avif)$/i;
+async function phFolder(dir){
+  if(!window.showDirectoryPicker){dir.click();return}
+  try{const h=await showDirectoryPicker({id:'nob-photos',mode:'read'}),f=[];for await(const x of h.values())if(x.kind==='file')f.push(x);await phOpen(f,h.name)}
+  catch(e){if(e.name!=='AbortError'){console.error(e);dir.click()}}
+}
+// where you got to in each folder, and which photos you've read (names only, kept in this browser)
+function phLog(){try{return JSON.parse(localStorage.getItem('nob_photos')||'{}')}catch(e){return{}}}
+function phLogSet(k){if(!PH.folder)return;const a=phLog(),o=a[PH.folder]||{done:[]},n=PH.list[PH.i].name;o.last=n;if(k&&!o.done.includes(n))o.done.push(n);
+  a[PH.folder]=o;try{localStorage.setItem('nob_photos',JSON.stringify(a))}catch(e){}}
+async function phOpen(files,folder=''){
+  if(PH.busy)return;
+  const L=files.filter(f=>!f.name.startsWith('.')&&(PH_TYPES.test(f.name)||/^image\//.test(f.type||''))).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  if(!L.length){toast(folder?`No photos found in “${folder}”`:'No photos there. To open a folder, use Folder…');return}
+  PH.cache.forEach(p=>p.then(u=>URL.revokeObjectURL(u),()=>{}));PH.cache=new Map();PH.list=L;PH.folder=folder;
+  const last=folder&&(phLog()[folder]||{}).last,at=Math.max(0,L.findIndex(f=>f.name===last));
+  await phGo(at);if(at&&PH.url)phMsg('Carrying on from where you stopped. Drag a box around the text you want.');
+}
+function phList(){const done=PH.folder?(phLog()[PH.folder]||{done:[]}).done:[],n=PH.list.length;
+  phq('select').innerHTML=PH.list.map((f,i)=>`<option value="${i}" ${i===PH.i?'selected':''}>${i+1} of ${n} · ${esc(f.name)}${done.includes(f.name)?' ✓':''}</option>`).join('')}
+function phUrl(i){if(!PH.cache.has(i)){const p=phFile(PH.list[i]);PH.cache.set(i,p);p.catch(()=>{if(PH.cache.get(i)===p)PH.cache.delete(i)})}return PH.cache.get(i)}
+async function phFile(x){
+  const f=x.getFile?await x.getFile():x,u=URL.createObjectURL(f);if(await phCan(u))return u;
+  URL.revokeObjectURL(u);await phScript(PH_LIB.heic,'HeicTo');   // iPhone HEIC in a browser that can't show it: convert here
+  return URL.createObjectURL(await HeicTo({blob:f,type:'image/jpeg',quality:.95}));
+}
+async function phGo(i){
+  if(PH.busy||i<0||i>=PH.list.length)return;
+  PH.i=i;PH.busy=true;phList();phState();phMsg('Opening the photo…');
+  try{await phSet(await phUrl(i));phLogSet();phMsg('Drag a box around the text you want.')}
+  catch(e){console.error(e);PH.url=null;PH.box=null;phMsg(navigator.onLine===false?'You’re offline, and this photo needs a converter that hasn’t been downloaded yet.':'That photo couldn’t be opened.');if(PH.list.length<2)toast('That photo couldn’t be opened')}
+  PH.busy=false;phState();
+  [...PH.cache].forEach(([k,p])=>{if(Math.abs(k-i)>1){PH.cache.delete(k);p.then(u=>URL.revokeObjectURL(u),()=>{})}});
+  const L=PH.list;setTimeout(()=>{if(PH.open&&PH.list===L&&PH.i===i&&i+1<L.length)phUrl(i+1).catch(()=>{})},250);
+}
+async function phRotate(){
+  if(PH.busy||!PH.url)return;PH.busy=true;phState();
+  try{const i=phq('img'),c=document.createElement('canvas');c.width=i.naturalHeight;c.height=i.naturalWidth;const x=c.getContext('2d');
+    x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(i,0,0);
+    const old=PH.url,u=URL.createObjectURL(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)));PH.cache.set(PH.i,Promise.resolve(u));await phSet(u);URL.revokeObjectURL(old);phMsg('Drag a box around the text you want.')}
+  catch(e){console.error(e);toast('Couldn’t turn the photo')}
+  PH.busy=false;phState();
+}
+async function phRead(){
+  if(PH.busy||!PH.box)return;
+  const target=CUR,job=++PH.job;   // pinned: the reading takes seconds, and CUR may move on meanwhile
+  PH.busy=true;phState();phMsg('Getting ready… (the first time downloads the reader, about 7 MB)');
+  try{
+    const i=phq('img');
+    const html=await PhotoText.read(PH.url,PH.box,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)});
+    if(job!==PH.job){/* pane was closed: drop the result */}
+    else if(CUR!==target){PH.busy=false;phState();phMsg('You moved to a different note, so nothing was added. Press “Read into quote” to add it to this one.');return}
+    else{phInsert(html,target);phLogSet(true);phList();PH.look=true;phZoomToBox();phMsg('Added to the quote. Check it against the photo.')}
+  }catch(e){console.error(e);if(job===PH.job){const off=!window.Tesseract;
+    phMsg(e.unsure?'That didn’t come out as readable text, so nothing was added. If the photo is sideways, turn it with ↻ and box the text again.':off?'The reader couldn’t be downloaded. Check your connection and try again.':'Couldn’t read that. Try a box around a few full lines of text.')}}
+  PH.busy=false;phState();if(!PH.open)PhotoText.stop();
+}
+// goes at the end of the quote; a sentence running on from the previous page is joined up
+function phInsert(html,target){
+  const q=$('rte-q'),before=q.innerHTML,t=document.createElement('div');t.innerHTML=html;let mark=t.firstElementChild;
+  if(!stripHtml(before).trim())q.innerHTML='';
+  else{
+    const inner=e=>e&&e.tagName==='BLOCKQUOTE'?e.lastElementChild:e,last=q.lastElementChild,first=t.firstElementChild;
+    const tail=q.lastChild&&q.lastChild!==last&&q.lastChild.textContent.trim();
+    if(last&&first&&!tail&&last.tagName===first.tagName&&/^(P|BLOCKQUOTE)$/.test(last.tagName)){
+      const a=inner(last),b=first.tagName==='BLOCKQUOTE'?first.firstElementChild:first,A=a?a.textContent.replace(/[\s\u00a0⁰¹²³⁴-⁹]+$/,''):'',B=b.textContent.trim();
+      if(/[A-Za-z0-9,;–’”)-]$/.test(A)&&/^[‘“(]?[a-z]/.test(B)){
+        const hy=/[a-z]-$/.test(A)&&/^[a-z]/.test(B);
+        const w=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);let n,l=null;while(n=w.nextNode())if(n.data.trim())l=n;
+        if(l)l.data=l.data.replace(/\s+$/,'').replace(hy?/-$/:/$^/,'');
+        if(!hy)a.append(' ');a.append(...b.childNodes);b.remove();if(first!==b&&!first.childElementCount)first.remove();mark=last}}
+  }
+  q.append(...t.childNodes);
+  PH.undo={target,before,after:q.innerHTML};
+  dirty=true;scheduleSave();paneSearchHits();
+  if(mark&&mark.isConnected)q.scrollTop+=mark.getBoundingClientRect().top-q.getBoundingClientRect().top-14;
+}
+function phUndo(){const u=PH.undo,q=$('rte-q');if(!u||u.target!==CUR)return;
+  if(q.innerHTML!==u.after&&!confirm('You’ve changed the quote since the photo text was added. Undo takes those changes out too. Go ahead?'))return;
+  q.innerHTML=u.before;PH.undo=null;dirty=true;scheduleSave();paneSearchHits();phState();phMsg('Removed.')}
+function togglePhoto(on){
+  PH.open=on===undefined?!PH.open:on;if(!PH.el)phBuild();
+  if(!PH.open){if(PH.busy)PH.job++;else PhotoText.stop()}
+  phAttach();
+  if(PH.open){PH.el.classList.add('in');setTimeout(()=>PH.el.classList.remove('in'),300)}
+}
+function phAttach(){
+  const n=$('notes-pane'),b=$('ph-btn');if(b)b.classList.toggle('on',PH.open);if(!n)return;
+  n.style.display=PH.open?'none':'';
+  if(!PH.el)return;
+  if(PH.open){const[x,y]=PH.st;if(PH.el.previousElementSibling!==n)n.after(PH.el);const v=phq('.ph-view');v.scrollLeft=x;v.scrollTop=y;phState()}
+  else PH.el.remove();
+}
 </script>
 
 <script>
@@ -3598,7 +4012,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.13</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.14</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
