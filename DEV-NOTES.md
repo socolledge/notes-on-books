@@ -537,3 +537,14 @@ session-info tools for full history).
 - Implementation: `nBefore`/`nInput` diff the text around each edit; `NN.base` holds the numbers from before the edit, so later ones are always recomputed from the originals. `syncPanes()` flushes a pending renumber. A half-typed number waits until it's complete or the cursor leaves.
 - Pasted `<sup>14</sup>` stays raised.
 - The harness exposes the last reading as `window.PP` (test copy only).
+
+## v2.15 — 2026-12-21 — Whole-page reading, Roman numerals, a box you can change
+- **Read whole page** (`PhotoText.page` = `findPage`): chains letters into rows on a small copy, stacks rows into columns, takes the column with most text, and fits its left and right edges as curves. `readPage` blanks everything beyond them before reading, so margin notes, the facing page and the table stay out. Below the body the left edge moves out for hanging note numbers. Lines above/below the print with very low confidence (handwriting) are dropped; running heads were already dropped. The box is passed as an array with `.l(y)`/`.r(y)` edge functions; a hand-drawn box has none and is read literally.
+- **Roman numerals** (`romans(P)` in `build`): print gives I and 1 nearly the same shape, so context decides: after Vol./Book/Chap., or `Title, 11:588` on a page where other references are clearly Roman. After a Bible book (`BIB`) it is left Arabic. Letter shape (`bars`) only breaks ties.
+- Italic words are read a second time pushed upright (`upright`), and the surer reading wins. Small print is scaled by its own letter height, not the page's.
+- A few never-words are corrected (Ciry, Tbid, Chamock…).
+- Photo opens showing the whole page; `−` goes down to that (`phMin`), Fit toggles whole photo / full width.
+- Box: drag edges or corners to resize, click outside or Clear box to remove, drag anywhere to redraw, also after reading. The old "Select text" button and mouse panning are gone (scroll to move; a finger still scrolls after reading). A slip too small to be a box leaves the old one.
+- Accuracy on Shane's own photos, pp. 72–75, whole page: body 8 wrong of 1,432 words, footnotes 9 of 549, all note numbers right. Weakest: footnotes in low-resolution photos (1500x2000), and letters touched by pencil.
+- The scripture-detector list planned for v2.15 moves to v2.16.
+

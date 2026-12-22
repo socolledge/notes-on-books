@@ -119,12 +119,19 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 .ph-pane:focus{outline:none}
 .ph-msg{font-size:12.5px;color:var(--muted);flex:1;min-width:140px}
 .ph-view{flex:1;min-height:0;overflow:auto;background:#efeae1;border-radius:0 0 12px 12px;-webkit-overflow-scrolling:touch}
-.ph-stage{position:relative;width:100%;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
-.ph-stage.look{cursor:grab;touch-action:pan-x pan-y}
-.ph-stage.look:active{cursor:grabbing}
+.ph-stage{position:relative;width:100%;margin:0 auto;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.ph-stage.look{touch-action:pan-x pan-y}
 .ph-stage img{width:100%;display:block;-webkit-touch-callout:none}
 .ph-sel{position:absolute;display:none;border:2px solid var(--accent);background:rgba(140,90,40,.10);pointer-events:none}
-.look .ph-sel{background:none;opacity:.55}
+.look .ph-sel{background:none}
+.ph-sel i{position:absolute;width:22px;height:22px;margin:-11px;pointer-events:auto;touch-action:none}
+.ph-sel.busy i{display:none}
+.ph-sel i::after{content:"";position:absolute;inset:6px;background:#fff;border:2px solid var(--accent);border-radius:50%}
+.ph-sel [data-h*=n]{top:0}.ph-sel [data-h*=s]{bottom:0}.ph-sel [data-h*=w]{left:0}.ph-sel [data-h*=e]{right:0}
+.ph-sel i[data-h=n],.ph-sel i[data-h=s]{left:0;right:0;width:auto;margin:-11px 0;cursor:ns-resize}
+.ph-sel i[data-h=e],.ph-sel i[data-h=w]{top:0;bottom:0;height:auto;margin:0 -11px;cursor:ew-resize}
+.ph-sel i[data-h=n]::after,.ph-sel i[data-h=s]::after,.ph-sel i[data-h=e]::after,.ph-sel i[data-h=w]::after{display:none}
+.ph-sel [data-h=nw],.ph-sel [data-h=se]{cursor:nwse-resize}.ph-sel [data-h=ne],.ph-sel [data-h=sw]{cursor:nesw-resize}
 .ph-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;height:100%;min-height:200px;border:none;background:none;padding:24px;color:var(--ink);font-family:var(--sans);font-size:15px}
 .ph-empty span{font-size:13px;color:var(--muted);max-width:290px;line-height:1.5}
 .ph-pane button:disabled{opacity:.45;cursor:default}
@@ -3099,8 +3106,53 @@ function findLines(grey,w,h,box){
     l.xh=med(ok.filter(g=>g.h<1.3*xh).map(g=>g.h))||xh;});
   for(let it=0;it<2;it++){const src=C.lab.slice();for(let y=box[1]+1;y<box[3]-1;y++)for(let x=box[0]+1;x<box[2]-1;x++){const p=y*w+x;if(src[p]||grey[p]>250)continue;C.lab[p]=src[p-1]||src[p+1]||src[p-w]||src[p+w]}}
   return {lines,xh,glyph,all:L,lab:C.lab};}
+
+/* Find the page's own column of text in a whole photo: left and right edges as curves, so pencil in
+   the margins, the facing page and the table around the book stay out. Works on a small copy.
+   Rows of letters are chained together, then stacked into columns; the column with most text wins. */
+async function findPage(src,w,h){
+  const k=1500/Math.min(w,h),c=await loadImg(src,k),f=flatten(c),L=comps(f.grey,f.w,f.h,[0,0,f.w,f.h],150).list.filter(c=>!c.edge&&c.h>=5&&c.h<60&&c.w<110&&c.a>12).sort((a,b)=>a.x0-b.x0);
+  // chains: each letter to its nearest right-hand neighbour of similar size on the same row
+  const cell=40,grid=new Map();L.forEach((g,i)=>{g.i=i;for(let y=g.y0/cell|0;y<=(g.y1/cell|0);y++){const q=y*1e4+(g.x0/cell|0);if(!grid.has(q))grid.set(q,[]);grid.get(q).push(g)}});
+  const used=new Set(),next=[];L.forEach(g=>{const m=g.h;let b=null,bd=1e9;for(let y=g.y0/cell|0;y<=(g.y1/cell|0);y++)for(let x=g.x0/cell|0;x<=((g.x1+2.6*m)/cell|0);x++)for(const o of grid.get(y*1e4+x)||[]){if(o===g||o.cx<=g.cx)continue;const gap=o.x0-g.x1,r=o.h/g.h;if(gap>2.2*Math.max(m,o.h)||r<.45||r>2.2)continue;const ov=Math.min(g.y1,o.y1)-Math.max(g.y0,o.y0);if(ov<.5*Math.min(g.h,o.h))continue;const d=Math.max(0,gap)+Math.abs(g.y1-o.y1);if(d<bd){bd=d;b=o}}next[g.i]=b});
+  const par=L.map((_,i)=>i),find=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i};L.forEach((g,i)=>{if(next[i])par[find(i)]=find(next[i].i)});
+  const ch=new Map();L.forEach((g,i)=>{const r=find(i);if(!ch.has(r))ch.set(r,[]);ch.get(r).push(g)});
+  const row=(g,m)=>({g,n:g.length,m,x0:g[0].x0,x1:Math.max(...g.map(c=>c.x1)),y:med(g.map(c=>c.y1)),y0:Math.min(...g.map(c=>c.y0)),y1:Math.max(...g.map(c=>c.y1)),yl:g[0].y1,yr:g[g.length-1].y1});
+  let rows=[];const bits=[];for(const g of ch.values()){if(g.length<7){if(g.length>2)bits.push({m:med(g.map(c=>c.h)),x0:Math.min(...g.map(c=>c.x0)),x1:Math.max(...g.map(c=>c.x1)),y:med(g.map(c=>c.y1)),y0:Math.min(...g.map(c=>c.y0)),y1:Math.max(...g.map(c=>c.y1))});continue}const m=med(g.map(c=>c.h));
+    // print sits on a smooth base line and its letters are alike in height; stone, wood and handwriting are not
+    g.sort((a,b)=>a.cx-b.cx);let q=0;for(let i=2;i<g.length;i++){const a=g[i-2],b=g[i-1],e=g[i];q+=Math.min(Math.abs(b.y1-(a.y1+e.y1)/2),Math.abs(a.y1-e.y1))<.22*m?1:0}
+    const alike=g.filter(c=>c.h>.75*m&&c.h<1.35*m).length/g.length;if(q/(g.length-2)<.55||alike<.5)continue;
+    rows.push(row(g,m))}
+  if(!rows.length)return null;const wt=rows.flatMap(r=>Array(r.n).fill(r.m)),xh=med(wt);rows=rows.filter(r=>r.m>.6*xh&&r.m<1.9*xh);
+  // the usual line length; a row well over it runs on into the facing page, so cut it at its widest gap
+  {const w=rows.filter(r=>r.n>20).map(r=>r.x1-r.x0).sort((a,b)=>a-b);let t=0;for(const v of w)if(w.filter(q=>q>v*.95&&q<=v*1.05).length>=Math.max(4,.22*w.length)){t=v;break}
+   if(t)rows=rows.flatMap(r=>{if(r.x1-r.x0<1.2*t)return[r];let c=0,bg=-1;for(let i=6;i<r.g.length-6;i++){const d=r.g[i].x0-r.g[i-1].x1;if(d>bg){bg=d;c=i}}return c?[row(r.g.slice(0,c),r.m),row(r.g.slice(c),r.m)]:[r]})}
+  const p2=rows.map((_,i)=>i),fd=i=>{while(p2[i]!==i)i=p2[i];return i};
+  rows.sort((a,b)=>a.y-b.y).forEach((a,i)=>{for(let j=i+1;j<rows.length;j++){const b=rows[j];if(b.y-a.y>7*xh)break;const ov=Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0);if(ov>.5*Math.min(a.x1-a.x0,b.x1-b.x0))p2[fd(j)]=fd(i)}});
+  const cols=new Map();rows.forEach((r,i)=>{const q=fd(i);if(!cols.has(q))cols.set(q,[]);cols.get(q).push(r)});
+  const size=c=>c.reduce((s,r)=>s+r.x1-r.x0,0);let col=[...cols.values()].sort((a,b)=>size(b)-size(a))[0];if(col.reduce((s,r)=>s+r.n,0)<60)return null;
+  // edges: a gentle curve through the outermost line ends, ignoring short lines and strays
+  const H=f.h,edge=(pts,sgn)=>{const u=pts.map(p=>[p[1]/H,p[0]]);let best=null,bs=-1e9;const far=.18;
+    for(const a of u)for(const b of u){if(b[0]-a[0]<far)continue;const mm=(b[1]-a[1])/(b[0]-a[0]);if(Math.abs(mm/H)>.3)continue;for(const e of [-60,-30,0,30,60]){const F=y=>a[1]+mm*(y-a[0])+e*(y-a[0])*(y-b[0]);let s=0;for(const p of u){const d=(p[1]-F(p[0]))*sgn/xh;s+=Math.abs(d)<.5?1:d>0?-.45:0}s-=Math.abs(e)*.004;if(s>bs){bs=s;best=F}}}
+    return best&&(y=>best(y/H))};
+  let l=edge(col.map(r=>[r.x0,r.yl]),-1),r=edge(col.map(r=>[r.x1,r.yr]),1);const mx0=Math.min(...col.map(r=>r.x0)),mx1=Math.max(...col.map(r=>r.x1));l??=()=>mx0;r??=()=>mx1;
+  // rows of the same column can stand apart from it
+  // (a chapter title, a gap above the notes…), so grow up and down until nothing more fits
+  const lit=q=>f.bg[Math.min(f.bh-1,(q.y-q.m/2)/f.B|0)*f.bw+Math.min(f.bw-1,(q.x0+q.x1)/2/f.B|0)];
+  const inn=q=>{const n=[...col].sort((a,b)=>Math.abs(a.y-q.y)-Math.abs(b.y-q.y)).slice(0,5),a=Math.min(...n.map(z=>z.x0)),b=Math.max(...n.map(z=>z.x1));return q.x0>a-2.5*xh&&q.x1<b+2.5*xh&&lit(q)>.55*med(n.map(lit))};
+  for(;;){const a0=Math.min(...col.map(q=>q.y0)),b0=Math.max(...col.map(q=>q.y1));let b=null,bd=22*xh;for(const q of rows){if(col.includes(q))continue;const d=Math.max(0,a0-q.y1,q.y0-b0);if(d<bd&&inn(q)){bd=d;b=q}}if(!b)break;col.push(b)}
+  l=edge(col.map(q=>[q.x0,q.yl]),-1)||l;r=edge(col.map(q=>[q.x1,q.yr]),1)||r;
+  for(const q of bits){const b0=Math.max(...col.map(z=>z.y1));if(inn(q)&&q.m>.7*xh&&q.m<1.5*xh&&q.y>b0-.3*xh&&q.y<b0+2.6*xh)col.push(q)}   // a last line of a word or two
+  // note numbers hang to the left of the notes: leave room for them in the run of indented lines at the foot of the page
+  {const l0=l,low=col.filter(q=>q.n>9).sort((a,b)=>a.y-b.y);const ind=q=>q.x0-l0(q.y)>.8*xh;let at=low.length,bs=0,sc=0;for(let i=low.length-1;i>=0;i--){sc+=ind(low[i])?1:-1.2;if(sc>bs){bs=sc;at=i}}const nt=low.slice(at).filter(ind);
+    if(nt.length)l=y=>{if(y<nt[0].y0-.5*xh)return l0(y);const q=nt.reduce((a,b)=>Math.abs(b.y-y)<Math.abs(a.y-y)?b:a);return Math.min(l0(y),q.x0-3.4*xh)}}
+  const y0=Math.min(...col.map(r=>r.y0))-.5*xh,y1=Math.max(...col.map(r=>r.y1))+.6*xh,M=.8*xh;
+  let X0=1e9,X1=0;for(let y=y0;y<=y1;y+=10){X0=Math.min(X0,l(y));X1=Math.max(X1,r(y))}
+  const o=[Math.max(0,X0-M)/k,Math.max(0,y0)/k,Math.min(f.w,X1+M)/k,Math.min(f.h,y1)/k];
+  // edge at a height in photo pixels
+  o.l=y=>(l(y*k)-M)/k;o.r=y=>(r(y*k)+M)/k;o.dbg={col,rows,k,xh};return o}
 function stretchMap(P){const {lines,xh}=P,sx=[],N=14;const X0=Math.min(...lines.map(l=>l.x0)),X1=Math.max(...lines.map(l=>l.x1)),bins=Array.from({length:N},()=>[]);
-  lines.forEach(l=>l.g.forEach(g=>{if(g.h>.8*l.xh&&g.h<1.2*l.xh&&g.w>.4*xh&&g.w<1.5*xh)bins[Math.min(N-1,Math.floor((g.cx-X0)/(X1-X0+1)*N))].push(g.w/g.h)}));
+  lines.forEach(l=>l.g.forEach(g=>{if(g.h>.8*l.xh&&g.h<1.2*l.xh&&g.w>.4*xh&&g.w<1.5*xh)bins[Math.max(0,Math.min(N-1,Math.floor((g.cx-X0)/(X1-X0+1)*N)))].push(g.w/g.h)}));
   let m=bins.map(med);const ref=med(m.filter(v=>v));m=m.map(v=>v||ref);m=m.map((v,i)=>(m[Math.max(0,i-1)]+2*v+m[Math.min(N-1,i+1)])/4);
   return x=>{const t=Math.max(0,Math.min(N-1.001,(x-X0)/(X1-X0+1)*N-.5)),i=t|0;return Math.max(.95,Math.min(1.7,ref/(m[i]*(1-(t-i))+m[i+1]*(t-i))))};}
 function strip(P,l,owner,erase,xa,xb){const {f,lab,xh}=P,U=P.up,A=Math.round(2.1*xh),D=Math.round(1*xh),pad=20;
@@ -3117,7 +3169,22 @@ function slant(s,x0,x1,xh){ // degrees of lean of the strokes between x0..x1
   for(let a=-12;a<=26;a+=1){const t=Math.tan(a*Math.PI/180),col=new Float32Array(W);for(let y=top;y<=bot;y++){const sh=(s.base-y)*t;for(let x=x0;x<=x1;x++){const v=255-s.o[y*s.w+x];if(v<60)continue;const X=x-x0+40-sh,i=X|0;if(i<0||i>=W-1)continue;col[i]+=v*(1-(X-i));col[i+1]+=v*(X-i)}}
     let q=0;for(let i=1;i<W;i++){const d=col[i]-col[i-1];q+=d*d}sc.push(q);if(q>best){best=q;ba=a}}slant.sc=sc;return ba;}
 function slantSegs(s,segs,xh){let tot=null;for(const [a,b] of segs){slant(s,a,b,xh);const q=slant.sc;tot=tot?tot.map((v,i)=>v+q[i]):q.slice()}let bi=0;tot.forEach((v,i)=>{if(v>tot[bi])bi=i});return bi-12}
-async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await loadImg(src,scale),f=flatten(c),bx=box.map(v=>Math.round(v*scale)),PAD=70,P={c,f,...findLines(f.grey,f.w,f.h,[bx[0],Math.max(0,bx[1]-PAD),bx[2],Math.min(f.h,bx[3]+PAD)])},{xh,all}=P;
+/* Upright strokes in x0..x1 of a straightened line, as I or 1. Both are a bar with a foot; only I has
+   a top serif on the right as well. Returns one number per bar: ink to the right of the bar's top,
+   less than ~.05 of the letter height for a 1. */
+function bars(s,x0,x1,xh,lean){const t=Math.tan(lean*Math.PI/180),top=Math.round(s.base-1.75*xh),cols=[],W=Math.ceil(x1-x0)+Math.ceil(xh);
+  const ink=(X,y)=>{const x=X+(s.base-y)*t,i=Math.floor(x),f=x-i;if(y<0||y>=s.h||i<0||i+1>=s.w)return 0;return 255-(s.o[y*s.w+i]*(1-f)+s.o[y*s.w+i+1]*f)};
+  const X0=x0-.5*xh*0-2-(lean>6?.35*xh:0);const row=(a,b)=>Array.from({length:W+4},(_,i)=>{let q=0;for(let y=a;y<=b;y++)q+=ink(X0+i,y);return q/(255*(b-a+1))});
+  const mid=row(Math.round(s.base-1*xh),Math.round(s.base-.45*xh));   // bars alone, no serifs
+  let y0=top;for(;y0<s.base-.8*xh;y0++){let m=0;for(let i=0;i<W;i++)m=Math.max(m,ink(X0+i,y0));if(m>120)break}
+  const hd=row(y0,y0+Math.max(1,Math.round(.16*xh))),out=[];let a=-1;for(let i=0;i<=mid.length;i++){const on=mid[i]>.4;if(on&&a<0)a=i;if(!on&&a>=0){const b=i-1;let r=0,l=0;for(let k=1;k<=Math.round(.3*xh);k++){r+=hd[b+k]||0;l+=hd[a-k]||0}out.push({r:r/xh,l:l/xh,x:X0+(a+b)/2,w:(b-a+1)/xh});a=-1}}
+  return out}
+// the strip with its letters pushed back upright by `deg` degrees
+function upright(s,deg){const t=Math.tan(deg*Math.PI/180),o=new Uint8ClampedArray(s.w*s.h).fill(255);for(let y=0;y<s.h;y++){const d=(s.base-y)*t;for(let x=0;x<s.w;x++){const X=x+d,i=Math.floor(X),f=X-i;if(i<0||i+1>=s.w)continue;o[y*s.w+x]=s.so[y*s.w+i]*(1-f)+s.so[y*s.w+i+1]*f}}return o}
+async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await loadImg(src,scale),f=flatten(c),bx=box.map(v=>Math.round(v*scale)),PAD=box.l?0:70;
+  // whole page: blank out everything beyond the column's own edges first
+  if(box.l)for(let y=0;y<f.h;y++){const a=box.l(y/scale)*scale,b=box.r(y/scale)*scale;for(let x=0;x<f.w;x++)if(x<a||x>b)f.grey[y*f.w+x]=f.soft[y*f.w+x]=255}
+  const P={auto:!!box.l,c,f,...findLines(f.grey,f.w,f.h,[bx[0],Math.max(0,bx[1]-PAD),bx[2],Math.min(f.h,bx[3]+PAD)])},{xh,all}=P;
   // a hand-drawn box may slice a line: look a little beyond it, keep lines that are mostly inside
   const inside=y=>y>bx[1]&&y<bx[3],dead=new Set(),lines=P.lines=P.lines.filter(l=>{const k=l.g.filter(g=>inside(l.base(g.cx)-.5*xh)).length>=.5*l.g.length;if(!k)l.g.forEach(g=>dead.add(g.id));return k});
   if(!lines.length)throw new Error('no lines found');const w=await getWorker();P.st=stretchMap(P);
@@ -3150,16 +3217,44 @@ async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await 
   for(const l of lines){const ok=[];for(const g of l.supg){g.raw=await num(l,g.c);g.n=g.raw;const nx=l.g.filter(o=>P.owned.has(o.id)&&o.x0>g.x1-2).reduce((m,o)=>Math.min(m,o.x0),1e9)-g.x1;const free=nx>.45*xh;if(free||(g.raw.length===g.c.length&&nx>.25*xh))ok.push(g)}l.supg=ok;l.sup=ok.flatMap(g=>g.c)}
   await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
   let at=0;for(const l of lines){if(tick)tick(++at,lines.length);const er=new Set([...l.sup,...l.num].map(c=>c.id));const xb=Math.min(Math.max(l.x1,...l.quo.map(c=>c.x1))+.5*xh,P.rm?P.rm(l)+.1*xh:1e9);
-    const s=l.s=strip(P,l,owner,er,l.x0-.5*xh,xb);const K=TX/xh;const r=await w.recognize(toCanvas({...s,o:s.so},K),{}, {blocks:true});
+    const s=l.s=strip(P,l,owner,er,l.x0-.5*xh,xb);const K=TX/Math.max(.7*xh,Math.min(1.1*xh,l.xh));const r=await w.recognize(toCanvas({...s,o:s.so},K),{}, {blocks:true});
     const ws=[];for(const b of r.data.blocks||[])for(const p of b.paragraphs)for(const q of p.lines)for(const k of q.words)ws.push({t:k.text,x0:k.bbox.x0/K,x1:k.bbox.x1/K,conf:k.confidence,sy:k.symbols.map(y=>({t:y.text,x0:y.bbox.x0/K,x1:y.bbox.x1/K}))});
     const inv=x=>{let lo=0,hi=s.map.length-1;while(lo<hi){const m=(lo+hi)>>1;if(s.map[m]<x)lo=m+1;else hi=m}return lo+s.pad};l.inv=inv;
-    ws.forEach(k=>{const good=k.sy.filter(y=>!/[vwxyzVWXYZAMKk.,;:!?'‘’“”"\-–—…()\[\]\/s]/.test(y.t));const n=good.length;let segs=[];for(const y of k.sy){if(!good.includes(y))continue;const q=segs[segs.length-1];if(q&&y.x0-q[1]<4)q[1]=y.x1;else segs.push([y.x0,y.x1])}k.up=n;k.sl=n?slantSegs(s,segs,l.xh):0});l.words=ws;}
+    ws.forEach(k=>{const good=k.sy.filter(y=>!/[vwxyzVWXYZAMKk.,;:!?'‘’“”"\-–—…()\[\]\/s]/.test(y.t));const n=good.length;let segs=[];for(const y of k.sy){if(!good.includes(y))continue;const q=segs[segs.length-1];if(q&&y.x0-q[1]<4)q[1]=y.x1;else segs.push([y.x0,y.x1])}k.up=n;k.sl=n?slantSegs(s,segs,l.xh):0});l.words=ws;
+    // slanted words are read again standing upright: the reader knows upright letters far better
+    const lean=med(ws.filter(k=>k.up>=2&&k.sl>=9).map(k=>k.sl));
+    if(lean){const r2=await w.recognize(toCanvas({...s,o:upright(s,lean)},K),{}, {blocks:true}),w2=[];
+      for(const b of r2.data.blocks||[])for(const p of b.paragraphs)for(const q of p.lines)for(const k of q.words)w2.push({t:k.text,x0:k.bbox.x0/K,x1:k.bbox.x1/K,conf:k.confidence});
+      ws.forEach((k,i)=>{const it=k.up?k.sl>=9:(ws[i-1]?.up?ws[i-1].sl>=9:false)||(ws[i+1]?.up?ws[i+1].sl>=9:false);if(!it)return;const ov=o=>Math.min(o.x1,k.x1)-Math.max(o.x0,k.x0),m=w2.filter(o=>ov(o)>.3*Math.min(o.x1-o.x0,k.x1-k.x0));
+        if(m.length!==1||ov(m[0])<.75*Math.max(k.x1-k.x0,m[0].x1-m[0].x0))return;k.alt=m[0].t;k.altc=m[0].conf;const nd=t=>t.replace(/[^0-9]/g,'').length;if(m[0].conf>k.conf&&m[0].t.length>=k.t.length-1&&(nd(m[0].t)>=nd(k.t)||!/:/.test(k.t))){k.first=k.t;k.t=m[0].t;k.conf=m[0].conf}})}}
+  // whole page: writing above or below the print comes out as very doubtful text, so leave it off
+  if(P.auto){const cf=lines.map(l=>{let a=0,b=0;l.words.forEach(k=>{a+=k.conf*k.t.length;b+=k.t.length});return b?a/b:0}),n=lines.length;let a=0,z=n;
+    for(let i=0;i<Math.min(8,n-3)&&cf[i]<72;i++)if(cf[i]<50)a=i+1;for(let i=n-1;i>Math.max(n-7,a+2)&&cf[i]<72;i--)if(cf[i]<50)z=i;lines.splice(z);lines.splice(0,a)}
   // footnote / reference numbers
   await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789'});
   for(const l of lines){if(l.num.length){l.num.sort((a,b)=>a.x0-b.x0);l.nn=await num(l,l.num)}}
   await w.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'3'});
   return P;}
 
+/* Roman numerals come back as 1X, Il, 11… Print gives I and 1 almost the same shape, so what stands
+   around the number decides, then the rest of the page, and the letter's shape only as a last resort. */
+const ROM=/^(?=[IVXLC])(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/,VOLW=/^[‘“(]*(vols?|volumes?|bks?|books?|chaps?|chapters?|parts?|pts?|tomes?|lib|cap)[.:,]?$/i;
+const BIB=/^[‘“(]*(gen|ex|exod|lev|num|deut|dt|josh|judg?|ruth|sam|kgs|kings|chr|chron|ezra|neh|est|esth|job|pss?|psa|psalms?|prov|eccl?|eccles|song|cant|isa|jer|lam|ezek|dan|hos|joel|amos|obad|jon|mic|nah|hab|zeph|hag|zech|mal|matt?|mk|mark|lk|luke|jn|john|acts?|rom|cor|gal|eph|phil|col|thess|tim|tit|titus|philem|heb|jas|jam|james|pet|jude|rev|genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|samuel|chronicles|nehemiah|esther|proverbs|ecclesiastes|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|micah|zechariah|malachi|matthew|romans|corinthians|galatians|ephesians|philippians|colossians|thessalonians|timothy|hebrews|peter|revelation)[.,]?$/i;
+function romans(P){const T=P.lines.flatMap(l=>l.words.map(k=>({k,l}))),up=t=>t.replace(/[1l|[\]!]/g,'I');
+  const part=t=>{const m=t.match(/^([‘“(]*)([1Il|VXLC[\]!]{1,6})([:.,;)’”?]*$|:[\dIl|].*$)/);return m&&(!/[[\]!]/.test(m[2])||/^:/.test(m[3]))&&{a:m[1],n:m[2],z:m[3],ref:/^:[\dIl|]/.test(m[3])}};
+  const sure=n=>/[VX]/.test(n)&&n.length>1||/I/.test(n)&&n.length>1;
+  let rom=0,ara=0;T.forEach(({k},i)=>{const p=part(k.t),pv=T[i-1]?.k.t||'';if(p&&(p.ref||VOLW.test(pv))&&sure(p.n)&&ROM.test(up(p.n)))rom++;else if(/^[2-9]\d?:\d/.test(k.t)&&!BIB.test(pv))ara++;else if(VOLW.test(pv)&&/^[2-9]/.test(k.t))ara++});
+  let last=null;T.forEach(({k,l},i)=>{const p=part(k.t),pv=T[i-1]?.k.t||'';if(!p){if(/^\W*\d+:\d/.test(k.t))last='a';else if(/[A-Za-z]{2}/.test(k.t)&&!/^(and|cf)\b/i.test(k.t))last=null;return}
+    const r=up(p.n),ones=/^1+$/.test(p.n),vol=VOLW.test(pv);if(!ROM.test(r)){return}
+    const set=()=>{k.t=p.a+r+p.z.replace(/^:([Il|]+)(?=[\d:,.])/,(m,d)=>m);last='r'};
+    if(BIB.test(pv)){last='a';return}
+    if(!ones){if(p.ref||vol||/[VX]/.test(p.n)&&p.n.length>1||/^(ll|lll|II|III|I1|1I)$/.test(p.n))set();return}
+    if(!(p.ref||vol))return;
+    if(last==='a'&&p.ref){return}
+    if(last==='r'&&p.ref){set();return}
+    if(vol&&/,$/.test(pv))T[i-1].k.t=pv.replace(/,$/,'.');
+    if(vol||(rom>ara&&!/^(at|by|about|until|till|from|to|before|after)$/i.test(pv))||/[,;.][’”]?$/.test(pv)||T[i-1]?.k.it){if(rom>ara)set();else if(rom===ara&&k.sy.length){const q=bars(l.s,k.sy[0].x0,k.sy[0].x0+p.n.length*.5*l.xh,l.xh,k.it?13:0).slice(0,p.n.length);if(q.length&&q.reduce((s,b)=>s+b.r+b.l,0)/q.length>=.025)set()}}
+  })}
 function build(P){const {lines,xh}=P;
   // median lean of upright words nearby
   lines.forEach(l=>l.words.forEach(k=>{k.len=(k.t.match(/[A-Za-z0-9]/g)||[]).length}));
@@ -3185,6 +3280,9 @@ function build(P){const {lines,xh}=P;
     l.words.forEach(k=>{k.t=k.t.replace(/—/g,'–').replace(/[>®«»©°§™\\~^]+/g,'').replace(/([’.,])[?!]?’$/,'$1’').replace(/’["’]+$/,'’').replace(/([.,?!;:])"’?$/,'$1’')})});
   // a closing double mark with no opening one is a misread single mark
   {const cnt=c=>lines.reduce((s,l)=>s+l.words.filter(k=>k.t.startsWith(c)).length,0);let open=cnt('“')>cnt('‘')?1e6:0;lines.forEach(l=>l.words.forEach(k=>{k.t=[...k.t].map(c=>{if(c==='“'){open++;return c}if(c==='”'){if(open>0){open--;return c}return '’'}return c}).join('')}))}
+  // misreadings that are never words
+  lines.forEach(l=>l.words.forEach(k=>{k.t=k.t.replace(/\bCiry\b/,'City').replace(/\b[T1l]bid\b/,'Ibid').replace(/\bChamock/,'Charnock').replace(/\bmolion/,'motion').replace(/\bAristole\b/,'Aristotle')}));
+  romans(P);
   // note numbers must run in sequence
   const feet=lines.filter(l=>l.nn!=null),fv=lines.indexOf(feet[0]);P.foot=fv<0?1e9:fv;
   function seq(items){if(!items.length)return;let bs=-1,bo=0;for(let o=0;o<400;o++){let s=0;items.forEach((it,i)=>{const t=String(o+i);if(it.n===t)s+=3;else if(it.n&&it.n.length===t.length)[...t].forEach((c,j)=>{if(c===it.n[j])s+=1});});if(s>bs){bs=s;bo=o}}items.forEach((it,i)=>{it.raw=it.n;it.n=String(bo+i)});return bs}
@@ -3210,7 +3308,7 @@ function build(P){const {lines,xh}=P;
   lines.forEach((l,i)=>{const near=k=>k&&k.body&&k.ind>.75;l.head=l.body&&l.ind>4&&l.rin>4&&!(near(lines[i-1])&&l.gap<1.3)&&!(near(lines[i+1])&&lines[i+1].gap<1.3)});
   // quotations set off only by smaller type
   {const seg=[];lines.forEach((l,i)=>{if(!l.body)return;if(!seg.length||l.gap>1.12)seg.push([]);seg[seg.length-1].push(l)});const cap=s=>{const c=s.map(l=>l.cap).filter(v=>v);return c.length?c.reduce((a,b)=>a+b)/c.length:0};
-   seg.forEach((s,i)=>{const c=cap(s),n=[seg[i-1],seg[i+1]].filter(Boolean).map(cap).filter(v=>v);if(s.length>=2&&c&&n.length&&n.every(v=>c<.945*v))s.forEach(l=>l.small=true);})}
+   seg.forEach((s,i)=>{const c=cap(s),n=[seg[i-1],seg[i+1]].filter(q=>q&&!q.every(l=>l.head)).map(cap).filter(v=>v);if(s.length>=2&&c&&n.length&&n.every(v=>c<.945*v))s.forEach(l=>l.small=true);})}
   // running head: lines above the body that hold a page number / sit alone far above
   let s=0;while(s<3&&s<lines.length&&!lines[s].head&&lines[s].ind>3&&lines[s].words.length<7)s++;
   for(let i=s;i<s+2&&i<lines.length;i++)if(/^\W*\d{1,4}\W*$/.test(lines[i].words.map(k=>k.t).join(' ')))s=i+1;
@@ -3240,7 +3338,7 @@ const scaleFor=(w,h)=>Math.min(3000/Math.min(w,h),4500/Math.max(w,h));   // same
 // average confidence, longer words counting more: about 90 for a readable page, far lower for a sideways one
 const sureness=P=>{let a=0,b=0;P.lines.forEach(l=>l.words.forEach(k=>{a+=k.conf*k.t.length;b+=k.t.length}));return b?a/b:0};
 async function mark(src,box,w,h,tick){const P=await readPage(src,box,scaleFor(w,h),tick);api.sure=sureness(P);if(api.sure<55)throw Object.assign(new Error('unreadable'),{unsure:true});return toMark(build(P)).replace(/’’(?=[a-z])/g,'’')}
-const api={mark,stop,sure:0,read:async(...a)=>toHtml(await mark(...a))};return api;
+const api={mark,stop,sure:0,page:findPage,read:async(...a)=>toHtml(await mark(...a))};return api;
 })();
 
 /* ---- the photo pane: takes the place of "My notes" while it is open ----
@@ -3257,49 +3355,61 @@ function phBuild(){
       <button class="tbtn" data-a="rot" title="Turn the photo a quarter turn">↻</button>
       <button class="tbtn" data-a="out" title="Zoom out">−</button>
       <button class="tbtn" data-a="in" title="Zoom in">+</button>
-      <button class="tbtn" data-a="fit" title="Show the whole width of the photo">Fit</button>
+      <button class="tbtn" data-a="fit" title="Show the whole photo; press again to fill the width">Fit</button>
       <button class="btn sm sec" data-a="close" title="Close the photo and show your notes again">✕ Back to notes</button>
       <input type="file" accept="image/*,.heic,.heif" aria-label="Choose photos" multiple hidden><input type="file" aria-label="Choose the folder this photo is in" webkitdirectory hidden></div>
     <div class="ph-nav"><button class="tbtn" data-a="prev" title="Previous photo (← when the photo pane is active)" aria-label="Previous photo">‹</button>
       <select aria-label="Go to photo"></select>
       <button class="tbtn" data-a="next" title="Next photo (→ when the photo pane is active)" aria-label="Next photo">›</button></div>
     <div class="ph-bar"><button class="btn sm" data-a="read">Read into quote</button>
-      <button class="btn sm sec" data-a="mode" title="Draw a new box around the text you want">Select text</button>
+      <button class="btn sm" data-a="page" title="Find the text on the page and read all of it, footnotes included. Margins, pencil notes beside the text and the facing page are left out.">Read whole page</button>
+      <button class="btn sm sec" data-a="clear" title="Remove the box (or click outside it)">Clear box</button>
       <button class="btn sm sec" data-a="undo">Undo insert</button>
       <span class="ph-msg" role="status"></span></div>
     <div class="ph-view"><div class="ph-empty"><b>Open a photo of the page</b><div><button class="btn sm" data-a="choose">Open photo…</button></div><span>To step through a whole folder with ‹ ›, click any photo in it and press ⌘A (Ctrl+A on Windows) before you open. For just a few, ⌘-click (Ctrl-click) the ones you want. You can also drop photos here. They stay on this device and aren’t saved with the note.</span></div>
-      <div class="ph-stage"><img alt="Photo of the page" draggable="false"><div class="ph-sel"></div></div></div>`;
+      <div class="ph-stage"><img alt="Photo of the page" draggable="false"><div class="ph-sel">${['n','e','s','w','nw','ne','se','sw'].map(h=>`<i data-h="${h}"></i>`).join('')}</div></div></div>`;
   PH.el=d;
   const [file,dir]=d.querySelectorAll('input'),pick=d.querySelector('select');
   file.onchange=()=>{const f=[...file.files];file.value='';if(f.length)phOpen(f)};
   dir.onchange=()=>{const f=[...dir.files];dir.value='';phWiden(f)};
-  dir.addEventListener('cancel',()=>phMsg('Drag a box around the text you want.'));
+  dir.addEventListener('cancel',()=>phMsg(PH_HINT));
   pick.onchange=()=>{phGo(+pick.value);d.focus({preventScroll:true})};
   // arrows change photo only while the photo pane has the focus; elsewhere they still step through notes
   d.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right)$/.test(e.key)||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target===pick||!PH.list.length)return;
     e.preventDefault();e.stopPropagation();phStep(e.key==='ArrowLeft'?-1:1)});
   d.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
     if(b.dataset.a!=='close')d.focus({preventScroll:true});
-    ({choose:()=>file.click(),prev:()=>phStep(-1),next:()=>phStep(1),rot:phRotate,out:()=>phZoom(PH.zoom/1.3),in:()=>phZoom(PH.zoom*1.3),fit:()=>phZoom(1),
-      close:()=>togglePhoto(false),read:phRead,mode:()=>{PH.look=false;phState();phMsg('Drag a box around the text you want.')},undo:phUndo})[b.dataset.a]()});
+    ({choose:()=>file.click(),prev:()=>phStep(-1),next:()=>phStep(1),rot:phRotate,out:()=>phZoom(PH.zoom/1.3),in:()=>phZoom(PH.zoom*1.3),fit:()=>{const m=phMin();phZoom(PH.zoom>m*1.02?m:1)},
+      close:()=>togglePhoto(false),read:phRead,clear:phClear,page:phPage,undo:phUndo})[b.dataset.a]()});
   const view=d.querySelector('.ph-view'),stage=d.querySelector('.ph-stage'),img=d.querySelector('img');
   view.addEventListener('scroll',()=>{if(d.isConnected)PH.st=[view.scrollLeft,view.scrollTop]});
   d.addEventListener('dragover',e=>e.preventDefault());
   d.addEventListener('drop',e=>{e.preventDefault();const f=[...e.dataTransfer.files];if(f.length)phOpen(f)});
-  let from=null,pan=null;
+  // drag on the photo: draw a box · drag its edges or corners: resize it · click outside it: remove it
+  let had=null,wasLook=false,from=null,grip=null,moved=false,sx=0,sy=0;
   const at=e=>{const r=img.getBoundingClientRect(),k=img.naturalWidth/r.width;
     return[Math.max(0,Math.min(r.width,e.clientX-r.left))*k,Math.max(0,Math.min(r.height,e.clientY-r.top))*k]};
   stage.addEventListener('pointerdown',e=>{if(!PH.url||PH.busy||e.button||!e.isPrimary)return;d.focus({preventScroll:true});
-    if(PH.look){if(e.pointerType==='mouse'){pan=[e.clientX+view.scrollLeft,e.clientY+view.scrollTop];stage.setPointerCapture(e.pointerId)}return}
-    from=at(e);stage.setPointerCapture(e.pointerId)});
+    moved=false;sx=e.clientX;sy=e.clientY;grip=e.target.dataset.h?{h:e.target.dataset.h,b:[...PH.box]}:null;had=PH.box;wasLook=PH.look;from=at(e);
+    // after reading, a finger scrolls the photo; it can still move the edges, or tap to remove the box
+    if(PH.look&&!grip&&e.pointerType!=='mouse')return;
+    stage.setPointerCapture(e.pointerId)});
   stage.addEventListener('pointermove',e=>{
-    if(pan){view.scrollLeft=pan[0]-e.clientX;view.scrollTop=pan[1]-e.clientY;return}
-    if(!from)return;const p=at(e);PH.box=[Math.min(from[0],p[0]),Math.min(from[1],p[1]),Math.max(from[0],p[0]),Math.max(from[1],p[1])];phBox()});
-  const end=()=>{pan=null;if(!from)return;from=null;
-    if(PH.box&&(PH.box[2]-PH.box[0]<50||PH.box[3]-PH.box[1]<15))PH.box=null;
-    phBox();phState();if(PH.box)phMsg('Press “Read into quote”, or drag again to redraw the box.')};
+    if(!from||(PH.look&&!grip&&e.pointerType!=='mouse'))return;
+    if(!moved&&Math.hypot(e.clientX-sx,e.clientY-sy)<5)return;moved=true;const p=at(e);
+    if(grip){const b=[...grip.b],h=grip.h;if(h.includes('w'))b[0]=p[0];if(h.includes('e'))b[2]=p[0];if(h.includes('n'))b[1]=p[1];if(h.includes('s'))b[3]=p[1];PH.box=[Math.min(b[0],b[2]),Math.min(b[1],b[3]),Math.max(b[0],b[2]),Math.max(b[1],b[3])]}
+    else PH.box=[Math.min(from[0],p[0]),Math.min(from[1],p[1]),Math.max(from[0],p[0]),Math.max(from[1],p[1])];
+    PH.look=false;phBox()});
+  const end=e=>{const f=from,g=grip;from=grip=null;if(!f)return;const b=PH.box;
+    if(e.type==='pointercancel'){if(moved){phBox();phState()}return}
+    if(!moved){if(b&&!g&&(f[0]<b[0]||f[0]>b[2]||f[1]<b[1]||f[1]>b[3]))phClear();return}
+    if(b&&(b[2]-b[0]<50||b[3]-b[1]<15)){PH.box=had;PH.look=wasLook;phBox();phState();return}   // a slip of the mouse: keep the box as it was
+    phBox();phState();phMsg(PH.box?(phAgain()?'Press “Undo insert” first if this replaces what you just added, then “Read into quote”.':'Press “Read into quote”. Drag the edges to adjust the box, or click outside it to remove it.'):PH_HINT)};
   stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
 }
+const PH_HINT='Drag a box around the text you want, or press “Read whole page”.';
+const phAgain=()=>!!PH.undo&&PH.undo.target===CUR&&PH.undo.url===PH.url;
+function phClear(){PH.box=null;PH.look=false;phBox();phState();phMsg(PH_HINT)}
 function phBox(){const s=phq('.ph-sel'),i=phq('img'),b=PH.box;s.style.display=b?'block':'none';if(!b)return;
   const W=i.naturalWidth/100,H=i.naturalHeight/100;s.style.left=b[0]/W+'%';s.style.top=b[1]/H+'%';s.style.width=(b[2]-b[0])/W+'%';s.style.height=(b[3]-b[1])/H+'%'}
 function phState(){const has=!!PH.url;
@@ -3308,16 +3418,19 @@ function phState(){const has=!!PH.url;
   phq('.ph-stage').classList.toggle('look',PH.look);
   ['rot','out','in','fit'].forEach(a=>phq(`[data-a=${a}]`).disabled=!has||PH.busy);
   phq('.pane-head [data-a=choose]').disabled=PH.busy;
-  phq('[data-a=read]').disabled=!PH.box||PH.busy;phq('[data-a=read]').style.display=PH.look?'none':'';
-  phq('[data-a=mode]').style.display=PH.look&&!PH.busy?'':'none';
+  phq('[data-a=read]').style.display=PH.box&&!PH.look&&!PH.busy?'':'none';
+  phq('[data-a=page]').style.display=has&&!PH.box&&!PH.busy?'':'none';
+  phq('[data-a=clear]').style.display=PH.box&&!PH.busy?'':'none';phq('.ph-sel').classList.toggle('busy',PH.busy);
   phq('[data-a=undo]').style.display=PH.undo&&PH.undo.target===CUR&&!PH.busy?'':'none'}
-function phZoom(z,keep=true){z=Math.max(1,Math.min(6,z));const v=phq('.ph-view'),k=z/PH.zoom,cx=v.scrollLeft+v.clientWidth/2,cy=v.scrollTop+v.clientHeight/2;
+// the zoom at which the whole photo is in view (1 = as wide as the pane)
+function phMin(){const v=phq('.ph-view'),i=phq('img');return i.naturalWidth&&v.clientHeight?Math.min(1,v.clientHeight/(v.clientWidth*i.naturalHeight/i.naturalWidth)):1}
+function phZoom(z,keep=true){z=Math.max(phMin(),Math.min(6,z));const v=phq('.ph-view'),k=z/PH.zoom,cx=v.scrollLeft+v.clientWidth/2,cy=v.scrollTop+v.clientHeight/2;
   PH.zoom=z;phq('.ph-stage').style.width=z*100+'%';if(keep){v.scrollLeft=cx*k-v.clientWidth/2;v.scrollTop=cy*k-v.clientHeight/2}}
 // fill the pane with the boxed text, so it can be read beside the quote
 function phZoomToBox(){const b=PH.box,i=phq('img'),v=phq('.ph-view');if(!b)return;phZoom(i.naturalWidth/((b[2]-b[0])*1.05),false);
   const k=phq('.ph-stage').clientWidth/i.naturalWidth;v.scrollLeft=b[0]*k-v.clientWidth*.02;v.scrollTop=b[1]*k-12}
 async function phSet(url){PH.url=url;PH.box=null;PH.look=false;
-  const i=phq('img');i.src=url;await i.decode();phZoom(1,false);phq('.ph-view').scrollTop=0;phBox()}
+  const i=phq('img');i.src=url;await i.decode();phState();phZoom(phMin(),false);phq('.ph-view').scrollTop=0;phBox()}
 const phCan=async u=>{const i=new Image();i.src=u;try{await i.decode();return true}catch(e){return false}};
 /* PH.list holds the photos ‹ › step through; each is opened only when reached, and its neighbours
    stay ready so stepping doesn't wait for HEIC. A web page is only ever given the files that were
@@ -3363,7 +3476,7 @@ async function phFile(f){
 async function phGo(i){
   if(PH.busy||i<0||i>=PH.list.length)return;
   PH.i=i;PH.busy=true;phList();phState();phMsg('Opening the photo…');
-  try{await phSet(await phUrl(i));phMsg('Drag a box around the text you want.')}
+  try{await phSet(await phUrl(i));phMsg(PH_HINT)}
   catch(e){console.error(e);PH.url=null;PH.box=null;phMsg(navigator.onLine===false?'You’re offline, and this photo needs a converter that hasn’t been downloaded yet.':'That photo couldn’t be opened.');if(PH.list.length<2)toast('That photo couldn’t be opened')}
   PH.busy=false;phState();
   [...PH.cache].forEach(([k,p])=>{if(Math.abs(k-i)>1){PH.cache.delete(k);p.then(u=>URL.revokeObjectURL(u),()=>{})}});
@@ -3373,20 +3486,26 @@ async function phRotate(){
   if(PH.busy||!PH.url)return;PH.busy=true;phState();
   try{const i=phq('img'),c=document.createElement('canvas');c.width=i.naturalHeight;c.height=i.naturalWidth;const x=c.getContext('2d');
     x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(i,0,0);
-    const old=PH.url,u=URL.createObjectURL(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)));PH.cache.set(PH.i,Promise.resolve(u));await phSet(u);URL.revokeObjectURL(old);phMsg('Drag a box around the text you want.')}
+    const old=PH.url,u=URL.createObjectURL(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)));PH.cache.set(PH.i,Promise.resolve(u));await phSet(u);URL.revokeObjectURL(old);phMsg(PH_HINT)}
   catch(e){console.error(e);toast('Couldn’t turn the photo')}
   PH.busy=false;phState();
 }
-async function phRead(){
-  if(PH.busy||!PH.box)return;
+// the whole page: NOB finds the column of text itself, shows it as the box, and reads it
+const phPage=()=>phRead(true);
+async function phRead(whole){
+  if(PH.busy||!PH.url||(whole!==true&&!PH.box))return;
   const target=CUR,job=++PH.job,file=PH.list[PH.i];   // pinned: the reading takes seconds, and CUR may move on meanwhile
   PH.busy=true;phState();phMsg('Getting ready… (the first time downloads the reader, about 7 MB)');
   try{
     const i=phq('img');
-    const html=await PhotoText.read(PH.url,PH.box,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)});
-    if(job!==PH.job){/* pane was closed: drop the result */}
+    let area=PH.box;
+    if(whole===true){area=await PhotoText.page(PH.url,i.naturalWidth,i.naturalHeight);if(job!==PH.job){PH.busy=false;phState();phMsg(PH_HINT);return}
+      if(!area){PH.busy=false;phState();phMsg('NOB couldn’t find a page of text here. If the photo is sideways, turn it with ↻. Otherwise, drag a box around the text.');return}
+      PH.box=area.slice(0,4);phBox()}
+    const html=await PhotoText.read(PH.url,area,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)});
+    if(job!==PH.job)phMsg(PH_HINT);   // pane was closed: drop the result
     else if(CUR!==target){PH.busy=false;phState();phMsg('You moved to a different note, so nothing was added. Press “Read into quote” to add it to this one.');return}
-    else{phInsert(html,target);phMarkRead(file);phList();PH.look=true;phZoomToBox();phMsg('Added to the quote. Check it against the photo.')}
+    else{phInsert(html,target);PH.undo.url=PH.url;phMarkRead(file);phList();PH.look=true;phZoomToBox();phMsg((whole===true?'Whole page added to the quote.':'Added to the quote.')+' Check it against the photo.')}
   }catch(e){console.error(e);if(job===PH.job){const off=!window.Tesseract;
     phMsg(e.unsure?'That didn’t come out as readable text, so nothing was added. If the photo is sideways, turn it with ↻ and box the text again.':off?'The reader couldn’t be downloaded. Check your connection and try again.':'Couldn’t read that. Try a box around a few full lines of text.')}}
   PH.busy=false;phState();if(!PH.open)PhotoText.stop();
@@ -3413,7 +3532,7 @@ function phInsert(html,target){
 }
 function phUndo(){const u=PH.undo,q=$('rte-q');if(!u||u.target!==CUR)return;
   if(q.innerHTML!==u.after&&!confirm('You’ve changed the quote since the photo text was added. Undo takes those changes out too. Go ahead?'))return;
-  q.innerHTML=u.before;PH.undo=null;dirty=true;scheduleSave();paneSearchHits();phState();phMsg('Removed.')}
+  q.innerHTML=u.before;PH.undo=null;PH.look=false;dirty=true;scheduleSave();paneSearchHits();phState();phMsg(PH.box?'Removed. Adjust the box and read it again, or click outside it to start over.':'Removed.')}
 function togglePhoto(on){
   PH.open=on===undefined?!PH.open:on;if(!PH.el)phBuild();
   if(!PH.open){if(PH.busy)PH.job++;else PhotoText.stop()}
@@ -4122,7 +4241,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.14.2</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.15</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
