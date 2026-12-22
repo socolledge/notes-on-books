@@ -106,6 +106,8 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 .v2pane .pane-head{position:static;flex:0 0 auto;flex-wrap:wrap}
 .v2pane .rte{min-height:0;flex:1;overflow-wrap:anywhere}
 /* photo pane (replaces My notes while open) */
+.tbtn sup{font-size:.7em;line-height:0}
+.toast-btn{margin-left:10px;background:none;border:none;color:#f0d9b5;text-decoration:underline;font:inherit;cursor:pointer}
 #ph-btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .ph-pane.in{animation:phin .22s ease-out}
 @keyframes phin{from{transform:translateX(40px);opacity:0}}
@@ -1485,6 +1487,7 @@ function sanitizePaste(e){
           if(tag==='BR')r+='<br>';
           else if(tag==='B'||tag==='STRONG')r+='<b>'+inner+'</b>';
           else if(tag==='I'||tag==='EM')r+='<i>'+inner+'</i>';
+          else if(tag==='SUP'&&/^\s*\d{1,3}\s*$/.test(ch.textContent))r+=nUp(ch.textContent.trim());   // a pasted note number stays raised
           else if(tag==='U')r+='<u>'+inner+'</u>';
           else if(tag==='MARK')r+='<mark>'+inner+'</mark>';
           else if(tag==='UL')r+='<ul>'+inner+'</ul>';
@@ -1555,7 +1558,7 @@ function clearFormatting(k){
   }
   dirty=true;scheduleSave();
 }
-function syncPanes(){const q=$('rte-q'),n=$('rte-n');if(!q||!n||!CUR)return;CUR.quote_html=q.innerHTML;CUR.note_html=n.innerHTML}
+function syncPanes(){const q=$('rte-q'),n=$('rte-n');if(!q||!n||!CUR)return;nFlush();CUR.quote_html=q.innerHTML;CUR.note_html=n.innerHTML}
 function refreshCite(){
   syncPanes();
   const w=W(CUR.work_id);
@@ -2615,6 +2618,7 @@ function renderNotes(){
     el.addEventListener('paste',sanitizePaste);
     el.addEventListener('keydown',rteShortcut)});
   PANE_OWNER=CUR;
+  nWire($('rte-q'));
   phAttach();
   paneSearchHits();
   renderNotesList(_scroll);
@@ -2747,7 +2751,7 @@ function renderNotesList(keepScroll){
 
 function panesHtml(){
   return `<div class="v2panes">
-    <div class="v2pane"><div class="pane-head"><span class="ttl">Quote</span>${rteBar('q')}<button class="tbtn" id="ph-btn" onclick="togglePhoto()" title="read the quotation from a photo of the page">📷&nbsp;Photo</button></div>
+    <div class="v2pane"><div class="pane-head"><span class="ttl">Quote</span>${rteBar('q')}<button class="tbtn" onmousedown="event.preventDefault();noteNumber()" title="note number: adds the next one at the cursor, or raises the digits you've selected">x<sup>1</sup></button><button class="tbtn" id="ph-btn" onclick="togglePhoto()" title="read the quotation from a photo of the page">📷&nbsp;Photo</button></div>
       <div class="rte" id="rte-q" contenteditable="true" data-ph="Paste or type the quotation…"></div></div>
     <div class="v2pane" id="notes-pane"><div class="pane-head"><span class="ttl">My notes</span>${rteBar('n')}</div>
       <div class="rte" id="rte-n" contenteditable="true" data-ph="Your thoughts on this passage…" style="font-family:var(--nfont);font-size:var(--nsize)"></div></div>
@@ -3120,9 +3124,12 @@ async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await 
   const owner=new Map();lines.forEach(l=>l.g.forEach(g=>{const e=(l.base(g.cx)-g.y1)/xh;if(e<.3)owner.set(g.id,l)}));P.owned=new Set(owner.keys());
   for(const c of all)if(dead.has(c.id)||(!owner.has(c.id)&&(c.y1<bx[1]-xh||c.y0>bx[3]+xh)))owner.set(c.id,null);
   for(const c of all){if(owner.has(c.id))continue;let b=null,bd=1.7;const cy=(c.y0+c.y1)/2;for(const l of lines){if(c.cx<l.x0-5*xh||c.cx>l.x1+3*xh)continue;const z=(l.base(c.cx)-cy)/xh;const e=c.cx<l.x0-.6*xh?(z>.3?z-.6:9):Math.abs(z-.75);if(e<bd){bd=e;b=l}}owner.set(c.id,b)}
-  const res=[];
+  // right-hand edge of the text: anything beyond it is pencil in the margin or the next page
+  P.rm=null;{let n=0;for(const a of lines)for(const b of lines){if(b.v-a.v<3*xh)continue;const m=(b.x1-a.x1)/(b.v-a.v);if(Math.abs(m)>.12)continue;const c=lines.filter(l=>Math.abs(l.x1-(a.x1+m*(l.v-a.v)))<.5*xh).length;if(c>n){n=c;P.rm=l=>a.x1+m*(l.v-a.v)+.55*xh}}if(n<5||n<.55*lines.length)P.rm=null}
+  // long thin strokes (brackets, underlining down the side) are never letters
+  for(const c of all)if(c.h>3.2*xh&&c.w<4*xh&&c.a<.25*c.w*c.h)owner.set(c.id,null);
   for(const l of lines){const X=l.xh;l.sup=[];l.quo=[];l.num=[];
-    for(const c of all){if(c.cx<l.x0-4.5*xh||c.cx>l.x1+2.5*xh)continue;const b=l.base(c.cx),el=(b-c.y1)/X,tp=(b-c.y0)/X,hh=c.h/X;if(el<.05||tp>3)continue;
+    for(const c of all){if(c.cx<l.x0-4.5*xh||c.cx>l.x1+2.5*xh||(P.rm&&c.x0>P.rm(l)))continue;const b=l.base(c.cx),el=(b-c.y1)/X,tp=(b-c.y0)/X,hh=c.h/X;if(el<.05||tp>3)continue;
       if(P.owned.has(c.id)||owner.get(c.id)!==l)continue;
       if(c.cx<l.x0-.6*xh){if(hh>.4&&hh<1.4&&tp>.7&&tp<3&&c.w<X*1.6&&c.cx>l.x0-4*xh)l.num.push(c);continue}
       if(hh<=.73&&hh>.3&&c.w<=.4*X&&el>.6&&tp>1.2&&c.h>c.w*1.05)l.quo.push(c);
@@ -3142,7 +3149,7 @@ async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await 
   await w.setParameters({tessedit_char_whitelist:'0123456789'});
   for(const l of lines){const ok=[];for(const g of l.supg){g.raw=await num(l,g.c);g.n=g.raw;const nx=l.g.filter(o=>P.owned.has(o.id)&&o.x0>g.x1-2).reduce((m,o)=>Math.min(m,o.x0),1e9)-g.x1;const free=nx>.45*xh;if(free||(g.raw.length===g.c.length&&nx>.25*xh))ok.push(g)}l.supg=ok;l.sup=ok.flatMap(g=>g.c)}
   await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
-  let at=0;for(const l of lines){if(tick)tick(++at,lines.length);const er=new Set([...l.sup,...l.num].map(c=>c.id));const xb=Math.max(l.x1,...l.quo.map(c=>c.x1))+.5*xh;
+  let at=0;for(const l of lines){if(tick)tick(++at,lines.length);const er=new Set([...l.sup,...l.num].map(c=>c.id));const xb=Math.min(Math.max(l.x1,...l.quo.map(c=>c.x1))+.5*xh,P.rm?P.rm(l)+.1*xh:1e9);
     const s=l.s=strip(P,l,owner,er,l.x0-.5*xh,xb);const K=TX/xh;const r=await w.recognize(toCanvas({...s,o:s.so},K),{}, {blocks:true});
     const ws=[];for(const b of r.data.blocks||[])for(const p of b.paragraphs)for(const q of p.lines)for(const k of q.words)ws.push({t:k.text,x0:k.bbox.x0/K,x1:k.bbox.x1/K,conf:k.confidence,sy:k.symbols.map(y=>({t:y.text,x0:y.bbox.x0/K,x1:y.bbox.x1/K}))});
     const inv=x=>{let lo=0,hi=s.map.length-1;while(lo<hi){const m=(lo+hi)>>1;if(s.map[m]<x)lo=m+1;else hi=m}return lo+s.pad};l.inv=inv;
@@ -3182,10 +3189,19 @@ function build(P){const {lines,xh}=P;
   const feet=lines.filter(l=>l.nn!=null),fv=lines.indexOf(feet[0]);P.foot=fv<0?1e9:fv;
   function seq(items){if(!items.length)return;let bs=-1,bo=0;for(let o=0;o<400;o++){let s=0;items.forEach((it,i)=>{const t=String(o+i);if(it.n===t)s+=3;else if(it.n&&it.n.length===t.length)[...t].forEach((c,j)=>{if(c===it.n[j])s+=1});});if(s>bs){bs=s;bo=o}}items.forEach((it,i)=>{it.raw=it.n;it.n=String(bo+i)});return bs}
   const refs=lines.flatMap((l,i)=>i<P.foot?l.supg:[]);const fl=feet.map(l=>({l,n:l.nn}));P.refRaw=refs.map(r=>r.n);P.footRaw=fl.map(r=>r.n);
-  {const vote=(items,o)=>items.reduce((s,it,i)=>{const t=String(o+i);return s+(it.n===t?3:(it.n&&it.n.length===t.length?[...t].filter((c,j)=>c===it.n[j]).length*.8:(it.n&&t.includes(it.n)?.4:0)))},0);let bs=-1,bo=1,b2=-1;for(let o=1;o<600;o++){const s=vote(refs,o)+vote(fl,o);if(s>bs){b2=bs;bs=s;bo=o}else if(s>b2)b2=s}P.margin=bs-b2;
-   const all=[...refs,...fl],hit=[...refs.map((r,i)=>r.n===String(bo+i)),...fl.map((r,i)=>r.n===String(bo+i))].filter(Boolean).length;P.trust=(hit>=2&&P.margin>=1.5)||(hit>=1&&hit===all.length);
+  /* Fit the numbers to one rising sequence. Each mark is either the next number, or a stray (pencil,
+     a speck) to drop; a number may also be skipped, for a note the page tracing missed. One bad mark
+     must never push its neighbours off their own, correctly read numbers. */
+  {const vote=(r,n)=>{const t=String(n);return r===t?1+1.5*t.length:!r?0:r.length>t.length?-1:r.length===t.length?[...t].filter((c,j)=>c===r[j]).length*.8:t.includes(r)?.4:0};
+   const fit=(items,o)=>{const N=items.length,K=N+6,D=Array.from({length:N+1},()=>new Float64Array(K+2).fill(-1e9)),C=Array.from({length:N+1},()=>new Uint8Array(K+2));D[N].fill(0);
+     for(let i=N-1;i>=0;i--)for(let k=K;k>=0;k--){const a=vote(items[i].n,o+k)+D[i+1][k+1],b=D[i+1][k]-1,c=D[i][k+1]-1.5,m=Math.max(a,b,c);D[i][k]=m;C[i][k]=m===a?0:m===b?1:2}
+     const num=[];let i=0,k=0;while(i<N){const c=k>K?1:C[i][k];if(c===0){num.push(o+k);i++;k++}else if(c===1){num.push(null);i++}else k++}
+     return{s:D[0][0],num}};
+   let b=null;for(let o=1;o<600;o++){const r=fit(refs,o),f=fit(fl,o),q=r.s+f.s;if(!b||q>b.q)b={q,r,f}}
+   const all=[...refs,...fl],num=[...b.r.num,...b.f.num],hit=all.filter((r,i)=>num[i]!=null&&r.n===String(num[i])).length;P.trust=hit>=2||(hit>=1&&hit===all.length);
    // never invent: only repair numbers when others on the page confirm the sequence
-   if(P.trust){refs.forEach((it,i)=>it.n=String(bo+i));fl.forEach((it,i)=>it.n=String(bo+i))}else all.forEach(it=>{if(!it.n)it.n='?'});P.agree=refs.length===fl.length}fl.forEach(o=>o.l.no=o.n);
+   if(P.trust){all.forEach((it,i)=>{it.drop=num[i]==null;if(!it.drop)it.n=String(num[i])});fl.forEach(it=>{if(it.drop)it.n=it.n||'?'});lines.forEach(l=>l.supg=l.supg.filter(g=>!g.drop))}
+   else all.forEach(it=>{if(!it.n)it.n='?'});P.agree=refs.length===fl.length}fl.forEach(o=>o.l.no=o.n);
   // left margin of the body, allowing for page tilt
   const bi=lines.map((l,i)=>i).filter(i=>i<P.foot);let bm=null,bn=-1;for(const i of bi)for(const j of bi){if(j<=i)continue;const a=lines[i],b=lines[j],m=(b.x0-a.x0)/(b.v-a.v);if(Math.abs(m)>.12)continue;const c=bi.filter(k=>Math.abs(lines[k].x0-(a.x0+m*(lines[k].v-a.v)))<.45*xh).length-0.3*bi.filter(k=>lines[k].x0<a.x0+m*(lines[k].v-a.v)-.6*xh).length*4;if(c>bn){bn=c;bm=v=>a.x0+m*(v-a.v)}}
   let rm=null,rn=-1;for(const i of bi)for(const j of bi){if(j<=i)continue;const a=lines[i],b=lines[j],m=(b.x1-a.x1)/(b.v-a.v);if(Math.abs(m)>.12)continue;const c=bi.filter(k=>Math.abs(lines[k].x1-(a.x1+m*(lines[k].v-a.v)))<.5*xh).length;if(c>rn){rn=c;rm=v=>a.x1+m*(v-a.v)}}
@@ -3410,6 +3426,88 @@ function phAttach(){
   if(!PH.el)return;
   if(PH.open){const[x,y]=PH.st;if(PH.el.previousElementSibling!==n)n.after(PH.el);const v=phq('.ph-view');v.scrollLeft=x;v.scrollTop=y;phState()}
   else PH.el.remove();
+}
+/* ---- note numbers in the quote (v2.14.2) ----
+   Raised numbers are the Unicode digits ⁰–⁹, so they survive saving, copying and export as text.
+   Changing a number ITSELF (add, delete, retype) carries through the unbroken run that follows it.
+   Deleting a passage that contains numbers doesn't: the ones left are still the book's own.
+   NN is one such edit in progress: `base` holds every number as it was before it, so the later
+   ones are always worked out from the originals, however many keystrokes the edit takes. */
+const NSUP='⁰¹²³⁴⁵⁶⁷⁸⁹',nUp=n=>[...String(n)].map(c=>NSUP[+c]).join(''),nVal=s=>+[...s].map(c=>NSUP.indexOf(c)).join(''),nIs=s=>!!s&&[...s].every(c=>NSUP.includes(c));
+let NN=null,NSNAP=null,NTIMER=null;
+// the quote as one string (blocks and line breaks as \n) with each number's place in it
+function nModel(q){
+  let s='';const parts=[],w=document.createTreeWalker(q,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);let n;
+  while(n=w.nextNode()){if(n.nodeType===3){parts.push({n,at:s.length});s+=n.data}else if(/^(P|DIV|BLOCKQUOTE|LI|BR|UL|OL)$/.test(n.tagName))s+='\n'}
+  const toks=[...s.matchAll(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g)].map(m=>({at:m.index,end:m.index+m[0].length,v:nVal(m[0])}));
+  const pos=(c,o)=>{if(c.nodeType===3){const p=parts.find(p=>p.n===c);return p?p.at+o:-1}
+    const ref=c.childNodes[o];if(ref){const p=parts.find(p=>ref===p.n||ref.contains(p.n)||(ref.compareDocumentPosition(p.n)&4));return p?p.at:s.length}
+    const p=parts.filter(p=>c.contains(p.n)).pop();return p?p.at+p.n.data.length:s.length};
+  const sel=getSelection();let a=-1,b=-1;if(sel.rangeCount){const r=sel.getRangeAt(0);if(q.contains(r.startContainer)&&q.contains(r.endContainer)){a=pos(r.startContainer,r.startOffset);b=pos(r.endContainer,r.endOffset)}}
+  return{q,s,parts,toks,a,b};
+}
+function nSet(m,list){   // list: [token, number]; last first, so earlier places stay valid
+  [...list].sort((x,y)=>y[0].at-x[0].at).forEach(([t,v])=>{let left=nUp(v);
+    m.parts.filter(p=>p.at<t.end&&p.at+p.n.data.length>t.at).forEach(p=>{const i=Math.max(0,t.at-p.at),j=Math.min(p.n.data.length,t.end-p.at);p.n.replaceData(i,j-i,left);left=''})});
+  dirty=true;scheduleSave();
+}
+function nTouches(m){   // would a digit typed here belong to a note number?
+  if(m.a<0)return false;if(m.a!==m.b)return nIs(m.s.slice(m.a,m.b));
+  const l=m.s[m.a-1]||'',r=m.s[m.a]||'';return nIs(l)||(nIs(r)&&!/\d/.test(l))||!!(NN&&NN.gone&&NN.q===m.q&&NN.pos===m.a);
+}
+function nFlush(done){   // bring the later numbers into line with the edit in progress
+  clearTimeout(NTIMER);NTIMER=null;const e=NN;if(!e||e.q!==$('rte-q'))return;
+  const m=nModel(e.q),h=e.had?1:0,rest=e.base.slice(e.k+h),gone=m.toks.length===e.base.length-h;if(!gone&&m.toks.length!==e.base.length-h+1)return;
+  const now=m.toks.slice(e.k+(gone?0:1)),v=gone?null:m.toks[e.k].v,a=e.had?e.base[e.k]:null,f=rest[0];let d=0;
+  if(done!==true&&v!=null&&a!=null&&String(v).length<String(a).length)return;   // half typed: wait for the rest, or for the cursor to leave
+  if(f!=null){if(e.had&&f===a+1)d=gone?-1:v-a;else if(!e.had&&!gone&&f===v)d=1}
+  let run=0;while(run<rest.length&&(run===0||rest[run]===rest[run-1]+1))run++;
+  if(d&&(rest[0]+d<1||(v!=null&&v<1)))d=0;
+  const want=rest.map((x,i)=>i<run?x+d:x),ch=now.map((t,i)=>[t,want[i]]).filter(([t,x])=>t.v!==x);if(!ch.length)return;
+  nSet(m,ch);
+  if(d){const span=(x,y)=>x===y?`${x}`:`${x}–${y}`;
+    toast(`Later note${run>1?'s':''} renumbered: ${span(rest[0],rest[run-1])} → ${span(rest[0]+d,rest[run-1]+d)}`);
+    const b=document.createElement('button');b.textContent='Keep the old numbers';b.className='toast-btn';
+    b.onmousedown=x=>x.preventDefault();b.onclick=()=>{const m=nModel($('rte-q')),t=m.toks.slice(-rest.length);if(e.q===m.q&&t.length===rest.length)nSet(m,t.map((k,i)=>[k,rest[i]]));if(NN===e)NN=null;b.remove();toast('Kept the old numbers')};
+    const t=$('toast');t.append(' ',b);clearTimeout(t._h);t._h=setTimeout(()=>t.classList.add('hidden'),8000)}
+}
+function nEnd(){nFlush(true);NN=null}
+function nBefore(e){
+  const q=e.currentTarget;let m=nModel(q);const digit=e.inputType==='insertText'&&/^\d+$/.test(e.data||'')&&nTouches(m);
+  if(NN&&!(digit||(/^delete/.test(e.inputType)&&!NN.gone)||nIs(e.data))){nEnd();m=nModel(q)}
+  NSNAP=m;
+  if(digit){e.preventDefault();document.execCommand('insertText',false,[...e.data].map(c=>NSUP[+c]).join(''))}
+}
+function nInput(e){
+  const o=NSNAP,q=e.currentTarget;NSNAP=null;if(!o||o.q!==q)return;
+  const m=nModel(q),A=o.s,Z=m.s;let i=0;while(i<A.length&&i<Z.length&&A[i]===Z[i])i++;
+  let j=0;while(j<A.length-i&&j<Z.length-i&&A[A.length-1-j]===Z[Z.length-1-j])j++;
+  const out=A.slice(i,A.length-j),add=Z.slice(i,Z.length-j);
+  if(!(out+add)||(out&&!nIs(out))||(add&&!nIs(add.trim()))){   // not a change to a number itself
+    if(!(NN&&out+add&&/^\s*$/.test(out+add)))NN=null;return}
+  const k0=o.toks.findIndex(t=>t.at<=i&&t.end>=i),had=k0>=0,k=had?k0:o.toks.filter(t=>t.end<=i).length;
+  if(!NN||NN.q!==q||NN.k!==k)NN={q,base:o.toks.map(t=>t.v),k,had};
+  NN.gone=m.toks.length===NN.base.length-(NN.had?1:0);NN.pos=m.a;
+  clearTimeout(NTIMER);NTIMER=setTimeout(nFlush,900);   // wait for the second digit
+}
+document.addEventListener('selectionchange',()=>{if(!NN||NSNAP)return;const q=$('rte-q');if(NN.q!==q){NN=null;return}
+  const m=nModel(q),t=NN.gone?null:m.toks[NN.k];if(m.a===NN.pos||(t&&m.a>=t.at&&m.b<=t.end))return;nEnd()});
+function nWire(q){NN=null;NSNAP=null;q.addEventListener('beforeinput',nBefore);q.addEventListener('input',nInput)}
+// the x¹ button: add a note number here, or turn the selected digits into one (and back)
+function noteNumber(){
+  const q=$('rte-q');nEnd();const m=nModel(q);if(m.a<0){toast('Click in the quote where the note number belongs');return}
+  const raw=m.s.slice(m.a,m.b),t=raw.trim();let v;
+  if(nIs(t)){document.execCommand('insertText',false,raw.replace(t,String(nVal(t))));return}
+  if(/^\d{1,3}$/.test(t))v=+t;
+  else{
+    if(t&&t!=='[note?]')getSelection().collapseToEnd();
+    const at=t==='[note?]'?m.a:m.b;if(m.toks.some(k=>k.at<=at&&k.end>=at)){toast('There’s already a note number here. Type or delete digits to change it.');return}
+    const p=m.toks.filter(k=>k.end<=at).pop(),n=m.toks.find(k=>k.at>=at);v=p?p.v+1:n?Math.max(1,n.v-1):1}
+  NSNAP=nModel(q);const lead=/^\d|^\[note\?\]$/.test(t)?raw.match(/^\s*/)[0]:'',tail=/^\d|^\[note\?\]$/.test(t)?raw.match(/\s*$/)[0]:'';
+  // selected digits become the number: treat it as a new note, not as a change to the text
+  if(t&&(lead||tail||/^\d|\[/.test(t))){NSNAP=null;const base=m.toks.map(k=>k.v),k=m.toks.filter(x=>x.end<=m.a).length;document.execCommand('insertText',false,lead+nUp(v)+tail);NN={q,base,k,had:false,gone:false,pos:nModel(q).a}}
+  else document.execCommand('insertText',false,nUp(v));
+  nFlush();
 }
 </script>
 
@@ -4024,7 +4122,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.14.1</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.14.2</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

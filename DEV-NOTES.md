@@ -529,3 +529,11 @@ session-info tools for full history).
 - Open one photo or several. Several → ‹ › step through just those. One → the first ‹ or › asks for its folder (`<input webkitdirectory>`), `phWiden` finds the open photo in it by name+size+modified date and carries on from there in filename order, same folder level only. A web page can't see a picked file's neighbours without this.
 - Read ticks are now by file name+size (`nob_photos.read`, newest 3000), so they show however a photo is opened. "Resume where you stopped" removed (the starting photo is always the one picked).
 - Not verified: that Chrome's `webkitdirectory` dialog accepts Downloads (native dialog, can't be automated). Selecting several photos works regardless.
+
+## v2.14.2 — 2026-12-21 — Note numbers: misreads and editing
+- Reader: raised marks are fitted to one rising sequence that may DROP a stray mark or SKIP a missed one (dynamic programming in `build`). Before, every mark was forced to be consecutive, so one pencil mark pushed correct numbers off (p. 75: 27→26, 28→27; p. 73: 15→16…). Longer exact matches weigh more. Marks beyond the right edge of the text (`P.rm`) and long thin pencil strokes are ignored.
+- Quote box: `x¹` button (`noteNumber()`): adds the next number at the cursor, or raises selected digits / replaces `[note?]`; on raised digits it turns them back to ordinary ones. Digits typed in or right after a raised number stay raised.
+- Adding, deleting or retyping a number ITSELF carries through the unbroken run after it (toast offers "Keep the old numbers"). Deleting a passage that contains numbers does not: the remaining ones are the book's own. Runs stop at a break, so footnote text below the quote (starting again at 14, say) is untouched.
+- Implementation: `nBefore`/`nInput` diff the text around each edit; `NN.base` holds the numbers from before the edit, so later ones are always recomputed from the originals. `syncPanes()` flushes a pending renumber. A half-typed number waits until it's complete or the cursor leaves.
+- Pasted `<sup>14</sup>` stays raised.
+- The harness exposes the last reading as `window.PP` (test copy only).
