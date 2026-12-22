@@ -3231,20 +3231,19 @@ const api={mark,stop,sure:0,read:async(...a)=>toHtml(await mark(...a))};return a
    The element is built once and re-attached after every renderNotes(), so the photo, zoom and
    box survive opening Details, switching notes, etc. The notes pane stays in the DOM (hidden)
    because syncPanes() needs both boxes. The photo is never uploaded or saved. */
-const PH={open:false,el:null,url:null,box:null,zoom:1,look:false,busy:false,job:0,undo:null,st:[0,0],list:[],i:0,folder:'',cache:new Map()};
+const PH={open:false,el:null,url:null,box:null,zoom:1,look:false,busy:false,job:0,undo:null,st:[0,0],list:[],i:0,step:0,cache:new Map()};
 const phq=s=>PH.el.querySelector(s);
 function phMsg(t){if(PH.el)phq('.ph-msg').textContent=t}
 function phBuild(){
   const d=document.createElement('div');d.className='v2pane ph-pane';d.id='ph-pane';d.tabIndex=-1;
   d.innerHTML=`<div class="pane-head"><span class="ttl">Photo</span>
-      <button class="btn sm sec" data-a="choose" title="Open one photo, or several">Photos…</button>
-      <button class="btn sm sec" data-a="folder" title="Open a folder of photos and step through them">Folder…</button>
+      <button class="btn sm sec" data-a="choose" title="Open one photo or several. Press ⌘A in the window to select the whole folder.">Open photo…</button>
       <button class="tbtn" data-a="rot" title="Turn the photo a quarter turn">↻</button>
       <button class="tbtn" data-a="out" title="Zoom out">−</button>
       <button class="tbtn" data-a="in" title="Zoom in">+</button>
       <button class="tbtn" data-a="fit" title="Show the whole width of the photo">Fit</button>
       <button class="btn sm sec" data-a="close" title="Close the photo and show your notes again">✕ Back to notes</button>
-      <input type="file" accept="image/*,.heic,.heif" aria-label="Choose photos" multiple hidden><input type="file" aria-label="Choose a folder of photos" webkitdirectory hidden></div>
+      <input type="file" accept="image/*,.heic,.heif" aria-label="Choose photos" multiple hidden><input type="file" aria-label="Choose the folder this photo is in" webkitdirectory hidden></div>
     <div class="ph-nav"><button class="tbtn" data-a="prev" title="Previous photo (← when the photo pane is active)" aria-label="Previous photo">‹</button>
       <select aria-label="Go to photo"></select>
       <button class="tbtn" data-a="next" title="Next photo (→ when the photo pane is active)" aria-label="Next photo">›</button></div>
@@ -3252,20 +3251,20 @@ function phBuild(){
       <button class="btn sm sec" data-a="mode" title="Draw a new box around the text you want">Select text</button>
       <button class="btn sm sec" data-a="undo">Undo insert</button>
       <span class="ph-msg" role="status"></span></div>
-    <div class="ph-view"><div class="ph-empty"><b>Open a photo of the page</b><div><button class="btn sm" data-a="choose">Choose photos…</button> <button class="btn sm" data-a="folder">Open a folder…</button></div><span>You can also drop photos here. iPhone photos are fine. They stay on this device and aren’t saved with the note.</span></div>
+    <div class="ph-view"><div class="ph-empty"><b>Open a photo of the page</b><div><button class="btn sm" data-a="choose">Open photo…</button></div><span>To step through a whole folder with ‹ ›, click any photo in it and press ⌘A (Ctrl+A on Windows) before you open. For just a few, ⌘-click (Ctrl-click) the ones you want. You can also drop photos here. They stay on this device and aren’t saved with the note.</span></div>
       <div class="ph-stage"><img alt="Photo of the page" draggable="false"><div class="ph-sel"></div></div></div>`;
   PH.el=d;
   const [file,dir]=d.querySelectorAll('input'),pick=d.querySelector('select');
   file.onchange=()=>{const f=[...file.files];file.value='';if(f.length)phOpen(f)};
-  dir.onchange=()=>{const f=[...dir.files];dir.value='';if(!f.length)return;   // top level only, like the picker below
-    phOpen(f.filter(x=>x.webkitRelativePath.split('/').length===2),f[0].webkitRelativePath.split('/')[0])};
+  dir.onchange=()=>{const f=[...dir.files];dir.value='';phWiden(f)};
+  dir.addEventListener('cancel',()=>phMsg('Drag a box around the text you want.'));
   pick.onchange=()=>{phGo(+pick.value);d.focus({preventScroll:true})};
   // arrows change photo only while the photo pane has the focus; elsewhere they still step through notes
-  d.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right)$/.test(e.key)||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target===pick||PH.list.length<2)return;
-    e.preventDefault();e.stopPropagation();phGo(PH.i+(e.key==='ArrowLeft'?-1:1))});
+  d.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right)$/.test(e.key)||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target===pick||!PH.list.length)return;
+    e.preventDefault();e.stopPropagation();phStep(e.key==='ArrowLeft'?-1:1)});
   d.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
     if(b.dataset.a!=='close')d.focus({preventScroll:true});
-    ({choose:()=>file.click(),folder:()=>phFolder(dir),prev:()=>phGo(PH.i-1),next:()=>phGo(PH.i+1),rot:phRotate,out:()=>phZoom(PH.zoom/1.3),in:()=>phZoom(PH.zoom*1.3),fit:()=>phZoom(1),
+    ({choose:()=>file.click(),prev:()=>phStep(-1),next:()=>phStep(1),rot:phRotate,out:()=>phZoom(PH.zoom/1.3),in:()=>phZoom(PH.zoom*1.3),fit:()=>phZoom(1),
       close:()=>togglePhoto(false),read:phRead,mode:()=>{PH.look=false;phState();phMsg('Drag a box around the text you want.')},undo:phUndo})[b.dataset.a]()});
   const view=d.querySelector('.ph-view'),stage=d.querySelector('.ph-stage'),img=d.querySelector('img');
   view.addEventListener('scroll',()=>{if(d.isConnected)PH.st=[view.scrollLeft,view.scrollTop]});
@@ -3288,11 +3287,11 @@ function phBuild(){
 function phBox(){const s=phq('.ph-sel'),i=phq('img'),b=PH.box;s.style.display=b?'block':'none';if(!b)return;
   const W=i.naturalWidth/100,H=i.naturalHeight/100;s.style.left=b[0]/W+'%';s.style.top=b[1]/H+'%';s.style.width=(b[2]-b[0])/W+'%';s.style.height=(b[3]-b[1])/H+'%'}
 function phState(){const has=!!PH.url;
-  phq('.ph-empty').style.display=has?'none':'';phq('.ph-stage').style.display=has?'':'none';const many=PH.list.length>1;phq('.ph-bar').style.display=has||PH.busy||many?'':'none';phq('.ph-nav').style.display=many?'':'none';
-  phq('[data-a=prev]').disabled=PH.busy||PH.i<=0;phq('[data-a=next]').disabled=PH.busy||PH.i>=PH.list.length-1;phq('select').disabled=PH.busy;
+  phq('.ph-empty').style.display=has?'none':'';phq('.ph-stage').style.display=has?'':'none';const n=PH.list.length,many=n>0;phq('.ph-bar').style.display=has||PH.busy||many?'':'none';phq('.ph-nav').style.display=many?'':'none';
+  phq('[data-a=prev]').disabled=PH.busy||(n>1&&PH.i<=0);phq('[data-a=next]').disabled=PH.busy||(n>1&&PH.i>=n-1);phq('select').disabled=PH.busy;
   phq('.ph-stage').classList.toggle('look',PH.look);
   ['rot','out','in','fit'].forEach(a=>phq(`[data-a=${a}]`).disabled=!has||PH.busy);
-  ['choose','folder'].forEach(a=>phq(`.pane-head [data-a=${a}]`).disabled=PH.busy);
+  phq('.pane-head [data-a=choose]').disabled=PH.busy;
   phq('[data-a=read]').disabled=!PH.box||PH.busy;phq('[data-a=read]').style.display=PH.look?'none':'';
   phq('[data-a=mode]').style.display=PH.look&&!PH.busy?'':'none';
   phq('[data-a=undo]').style.display=PH.undo&&PH.undo.target===CUR&&!PH.busy?'':'none'}
@@ -3304,38 +3303,51 @@ function phZoomToBox(){const b=PH.box,i=phq('img'),v=phq('.ph-view');if(!b)retur
 async function phSet(url){PH.url=url;PH.box=null;PH.look=false;
   const i=phq('img');i.src=url;await i.decode();phZoom(1,false);phq('.ph-view').scrollTop=0;phBox()}
 const phCan=async u=>{const i=new Image();i.src=u;try{await i.decode();return true}catch(e){return false}};
-/* A folder (or several chosen photos) is a list of File objects or file handles; each is opened only
-   when reached. The current photo and its neighbours stay ready, so stepping doesn't wait for HEIC. */
+/* PH.list holds the photos ‹ › step through; each is opened only when reached, and its neighbours
+   stay ready so stepping doesn't wait for HEIC. A web page is only ever given the files that were
+   picked, never their neighbours, so with ONE photo open the first ‹ or › asks for its folder.
+   That uses <input webkitdirectory>, not showDirectoryPicker(): Chrome refuses Downloads there. */
 const PH_TYPES=/\.(jpe?g|png|hei[cf]|webp|gif|bmp|avif)$/i;
-async function phFolder(dir){
-  if(!window.showDirectoryPicker){dir.click();return}
-  try{const h=await showDirectoryPicker({id:'nob-photos',mode:'read'}),f=[];for await(const x of h.values())if(x.kind==='file')f.push(x);await phOpen(f,h.name)}
-  catch(e){if(e.name!=='AbortError'){console.error(e);dir.click()}}
+const phPhotos=files=>files.filter(f=>!f.name.startsWith('.')&&(PH_TYPES.test(f.name)||/^image\//.test(f.type||''))).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+const phSame=(a,b)=>a.name===b.name&&a.size===b.size&&a.lastModified===b.lastModified;
+// photos already read into a quote (file name and size only, kept in this browser)
+const phKey=f=>f.name+'|'+f.size;
+function phDone(){try{const d=JSON.parse(localStorage.getItem('nob_photos')||'{}').read;return Array.isArray(d)?d:[]}catch(e){return[]}}
+function phMarkRead(f){const d=phDone().filter(k=>k!==phKey(f));d.push(phKey(f));try{localStorage.setItem('nob_photos',JSON.stringify({read:d.slice(-3000)}))}catch(e){}}
+async function phOpen(files){
+  if(PH.busy)return;const L=phPhotos(files);
+  if(!L.length){toast('That isn’t a photo NOB can open');return}
+  PH.cache.forEach(p=>p.then(u=>URL.revokeObjectURL(u),()=>{}));PH.cache=new Map();PH.list=L;
+  await phGo(0);
 }
-// where you got to in each folder, and which photos you've read (names only, kept in this browser)
-function phLog(){try{return JSON.parse(localStorage.getItem('nob_photos')||'{}')}catch(e){return{}}}
-function phLogSet(k){if(!PH.folder)return;const a=phLog(),o=a[PH.folder]||{done:[]},n=PH.list[PH.i].name;o.last=n;if(k&&!o.done.includes(n))o.done.push(n);
-  a[PH.folder]=o;try{localStorage.setItem('nob_photos',JSON.stringify(a))}catch(e){}}
-async function phOpen(files,folder=''){
+function phStep(d){
   if(PH.busy)return;
-  const L=files.filter(f=>!f.name.startsWith('.')&&(PH_TYPES.test(f.name)||/^image\//.test(f.type||''))).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
-  if(!L.length){toast(folder?`No photos found in “${folder}”`:'No photos there. To open a folder, use Folder…');return}
-  PH.cache.forEach(p=>p.then(u=>URL.revokeObjectURL(u),()=>{}));PH.cache=new Map();PH.list=L;PH.folder=folder;
-  const last=folder&&(phLog()[folder]||{}).last,at=Math.max(0,L.findIndex(f=>f.name===last));
-  await phGo(at);if(at&&PH.url)phMsg('Carrying on from where you stopped. Drag a box around the text you want.');
+  if(PH.list.length===1){PH.step=d;phMsg('Only one photo is open. To move on, choose the folder it’s in, then confirm. Your browser may say “upload”, but nothing leaves this device.');phq('input[webkitdirectory]').click();return}
+  phGo(PH.i+d);
 }
-function phList(){const done=PH.folder?(phLog()[PH.folder]||{done:[]}).done:[],n=PH.list.length;
-  phq('select').innerHTML=PH.list.map((f,i)=>`<option value="${i}" ${i===PH.i?'selected':''}>${i+1} of ${n} · ${esc(f.name)}${done.includes(f.name)?' ✓':''}</option>`).join('')}
+// the folder of the open photo has been picked: carry on from that photo, in the direction asked for
+function phWiden(files){
+  const cur=PH.list[PH.i];if(!files.length||!cur||PH.busy)return;
+  const me=files.find(f=>phSame(f,cur));
+  if(!me){phMsg(`“${cur.name}” isn’t in that folder. Press the arrow again and choose the folder it’s in.`);return}
+  const at=f=>f.webkitRelativePath.slice(0,f.webkitRelativePath.lastIndexOf('/')+1),L=phPhotos(files.filter(f=>at(f)===at(me))),i=L.indexOf(me),c=PH.cache.get(PH.i);
+  PH.list=L;PH.i=i;PH.cache=new Map(c?[[i,c]]:[]);phList();phState();
+  if(L.length<2)phMsg('That’s the only photo in this folder.');
+  else if(L[i+PH.step])phGo(i+PH.step);
+  else phMsg(PH.step>0?'That’s the last photo in this folder.':'That’s the first photo in this folder.');
+}
+function phList(){const done=phDone(),n=PH.list.length;
+  phq('select').innerHTML=PH.list.map((f,i)=>`<option value="${i}" ${i===PH.i?'selected':''}>${n>1?`${i+1} of ${n} · `:''}${esc(f.name)}${done.includes(phKey(f))?' ✓':''}</option>`).join('')}
 function phUrl(i){if(!PH.cache.has(i)){const p=phFile(PH.list[i]);PH.cache.set(i,p);p.catch(()=>{if(PH.cache.get(i)===p)PH.cache.delete(i)})}return PH.cache.get(i)}
-async function phFile(x){
-  const f=x.getFile?await x.getFile():x,u=URL.createObjectURL(f);if(await phCan(u))return u;
+async function phFile(f){
+  const u=URL.createObjectURL(f);if(await phCan(u))return u;
   URL.revokeObjectURL(u);await phScript(PH_LIB.heic,'HeicTo');   // iPhone HEIC in a browser that can't show it: convert here
   return URL.createObjectURL(await HeicTo({blob:f,type:'image/jpeg',quality:.95}));
 }
 async function phGo(i){
   if(PH.busy||i<0||i>=PH.list.length)return;
   PH.i=i;PH.busy=true;phList();phState();phMsg('Opening the photo…');
-  try{await phSet(await phUrl(i));phLogSet();phMsg('Drag a box around the text you want.')}
+  try{await phSet(await phUrl(i));phMsg('Drag a box around the text you want.')}
   catch(e){console.error(e);PH.url=null;PH.box=null;phMsg(navigator.onLine===false?'You’re offline, and this photo needs a converter that hasn’t been downloaded yet.':'That photo couldn’t be opened.');if(PH.list.length<2)toast('That photo couldn’t be opened')}
   PH.busy=false;phState();
   [...PH.cache].forEach(([k,p])=>{if(Math.abs(k-i)>1){PH.cache.delete(k);p.then(u=>URL.revokeObjectURL(u),()=>{})}});
@@ -3351,14 +3363,14 @@ async function phRotate(){
 }
 async function phRead(){
   if(PH.busy||!PH.box)return;
-  const target=CUR,job=++PH.job;   // pinned: the reading takes seconds, and CUR may move on meanwhile
+  const target=CUR,job=++PH.job,file=PH.list[PH.i];   // pinned: the reading takes seconds, and CUR may move on meanwhile
   PH.busy=true;phState();phMsg('Getting ready… (the first time downloads the reader, about 7 MB)');
   try{
     const i=phq('img');
     const html=await PhotoText.read(PH.url,PH.box,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)});
     if(job!==PH.job){/* pane was closed: drop the result */}
     else if(CUR!==target){PH.busy=false;phState();phMsg('You moved to a different note, so nothing was added. Press “Read into quote” to add it to this one.');return}
-    else{phInsert(html,target);phLogSet(true);phList();PH.look=true;phZoomToBox();phMsg('Added to the quote. Check it against the photo.')}
+    else{phInsert(html,target);phMarkRead(file);phList();PH.look=true;phZoomToBox();phMsg('Added to the quote. Check it against the photo.')}
   }catch(e){console.error(e);if(job===PH.job){const off=!window.Tesseract;
     phMsg(e.unsure?'That didn’t come out as readable text, so nothing was added. If the photo is sideways, turn it with ↻ and box the text again.':off?'The reader couldn’t be downloaded. Check your connection and try again.':'Couldn’t read that. Try a box around a few full lines of text.')}}
   PH.busy=false;phState();if(!PH.open)PhotoText.stop();
@@ -4012,7 +4024,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.14</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.14.1</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

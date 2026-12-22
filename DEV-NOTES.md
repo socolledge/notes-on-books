@@ -523,3 +523,9 @@ session-info tools for full history).
 - Folders: **Folder…** (`showDirectoryPicker`, else `<input webkitdirectory>`) or several files via **Photos…** → `PH.list`, natural filename order, top level only, hidden/non-image files skipped. ‹ › buttons, a jump-to list, and ←/→ while the photo pane has focus (elsewhere arrows still step through notes). Files are opened only when reached; neighbours are kept converted (`PH.cache`), the rest released. `localStorage.nob_photos` keeps, per folder name, the last photo viewed and the ones read (✓) — per browser, names only.
 - Regression set: `ocr-test/` (truth.js, truth2.js, photos) in the session folder.
 - Scripture-detector fixes move to v2.15.
+
+## v2.14.1 — 2026-12-21 — One "Open photo…" button
+- Replaces Photos…/Folder…. Chrome's `showDirectoryPicker()` refuses Downloads (and other well-known folders) by design, and a folder dialog can't select a photo.
+- Open one photo or several. Several → ‹ › step through just those. One → the first ‹ or › asks for its folder (`<input webkitdirectory>`), `phWiden` finds the open photo in it by name+size+modified date and carries on from there in filename order, same folder level only. A web page can't see a picked file's neighbours without this.
+- Read ticks are now by file name+size (`nob_photos.read`, newest 3000), so they show however a photo is opened. "Resume where you stopped" removed (the starting photo is always the one picked).
+- Not verified: that Chrome's `webkitdirectory` dialog accepts Downloads (native dialog, can't be automated). Selecting several photos works regardless.
