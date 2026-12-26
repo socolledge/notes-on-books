@@ -559,3 +559,8 @@ session-info tools for full history).
 - If the record can't be reached, only the title and link are filled; Michigan's wording never lands in place/publisher.
 - Built-in Chicago and MLA now print numbered editions ("5th ed."); "Kindle edition" etc. still aren't printed. An imprint that ends with the year no longer repeats it (`imprintText`). Official CSL styles use the place alone when there is a place but no publisher.
 
+## v2.17 — 2026-12-26 — Own sign-in; naming the online source of early books
+- NOB keeps its sign-in under `nob-auth`. The Puritan timeline shares this web address and Supabase project, and with supabase-js's default key each app replaced the other's sign-in. Everyone signs in to NOB once more after this update.
+- Settings → "Early books read online": `DB.settings.online_source` = none | bib (default) | both. `addOnline` wraps the output of `citeWorkCore`, `cslBibliography` and `cslCiteRun` (first, full note only). `onlineSource` uses the first matching link in the work's URL list: a Michigan/TCP link (name + permalink), or ProQuest with a date up to 1700 (name only; those links are tied to a session). Custom templates are left alone.
+- Reading a TCP record stores `pub.accessed` (from the pasted citation, else today); only Harvard prints it.
+- Fixed: copying several results in an official style failed if one of the notes had no work attached.

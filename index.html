@@ -469,7 +469,9 @@ function boot(){
   syncAppbarHeight();
   const url=localStorage.getItem('nob_url'), key=localStorage.getItem('nob_key');
   if(!url||!key){show('setup');return}
-  sb=window.supabase.createClient(url,key);
+  /* The Puritan timeline lives at the same web address and in the same Supabase project, so with the default
+     setting both apps kept their sign-in in one slot and whichever signed in last took over both. */
+  sb=window.supabase.createClient(url,key,{auth:{storageKey:'nob-auth'}});
   sb.auth.getSession().then(async({data})=>{
     if(data.session){USER=data.session.user;await loadAll();show('app');document.body.classList.add('v2','stack-list');syncAppHeight();nav('notes')}
     else show('auth');
@@ -850,8 +852,41 @@ function workType(w){return(w&&w.pub&&WORK_TYPES[w.pub.type])?w.pub.type:'book'}
 // a verbatim imprint, ready to be followed by the year (which it often ends with already)
 function imprintText(pub){let s=String(pub.imprint||'').replace(/\s*::\s*/g,': ').trim();
   const y=String(pub.year||'').trim();if(/^\d{4}$/.test(y))s=s.replace(new RegExp('\\s*[,.]\\s*(?:\\bM[DCLXVI]+\\.?\\s*)?\\[?\\b'+y+'\\??\\]?\\.?$'),'');return s}
+/* ---- where an early book was read online (v2.17) ----
+   Setting: 'none' | 'bib' (bibliography only, the default) | 'both'. The first online source in the work's
+   URL list is the one cited: a Michigan / TCP link, or ProQuest's EEBO scans (named without a link, because
+   ProQuest links are tied to a session). */
+function onlineSource(w){
+  if(!w||workType(w)!=='book')return null;
+  const yr=+(String((w.pub||{}).year||'').match(/\d{4}/)||[0])[0];
+  for(const u of w.urls||[]){
+    const id=tcpId(u);
+    if(id)return{name:(id[0]==='N'?'Evans Early American Imprints':'Early English Books Online')+' Text Creation Partnership',url:'https://name.umdl.umich.edu/'+id+'.0001.001'};
+    if(/^https?:\/\/[^/]*proquest\.com\//i.test(u)&&yr>=1400&&yr<=1700)return{name:'Early English Books Online',url:''};
+  }
+  return null;
+}
+const onlineMode=()=>DB.settings.online_source||'bib';
+function addOnline(c,work,form,style){
+  const mode=onlineMode(),st=style||DB.settings.citation_style||'chicago',def=CSL_STYLES[st];
+  if(!c||!c.text||mode==='none'||(form!=='bib'&&(mode!=='both'||form==='intext'||(def&&!def.note))))return c;
+  if(!def&&st!=='chicago'&&st!=='mla')return c;          // custom templates decide for themselves ({url})
+  const o=onlineSource(work);if(!o)return c;
+  let h=c.html;
+  if(st==='csl-harvard'){
+    const ac=(work.pub||{}).accessed;
+    h+=' '+(o.url?'Available at: '+esc(o.url)+(ac?' (Accessed: '+esc(String(ac).replace(/^([A-Z][a-z]+) (\d{1,2}), (\d{4})$/,'$2 $1 $3'))+')':'')+'.':'Available through: '+esc(o.name)+'.');
+  }else if(st==='mla'){
+    const add='<i>'+esc(o.name)+'</i>'+(o.url?', '+esc(o.url.replace(/^https:\/\//,'')):'')+'.';
+    h+=' '+add;
+  }else if(form==='bib')h+=' '+esc(o.name)+'.'+(o.url?' '+esc(o.url)+'.':'');
+  else h=h.replace(/\.\s*$/,'')+', '+esc(o.name)+(o.url?', '+esc(o.url):'')+'.';
+  const d=document.createElement('div');d.innerHTML=h;return{html:h,text:d.textContent};
+}
+function setOnlineSource(v){DB.settings.online_source=v;saveSettings();toast('Setting saved');renderStyleSample();try{refreshCite()}catch(e){}}
+function citeWork(work,opts){const o=opts||{};return addOnline(citeWorkCore(work,o),work,o.form||'note',o.style)}
 // returns {html, text} — html uses <i> for italics
-function citeWork(work,opts){
+function citeWorkCore(work,opts){
   // opts: {style:'chicago'|'mla', form:'note'|'bib'|'intext', locators, chapter_title, chapter_author}
   const o=opts||{}; const style=o.style||DB.settings.citation_style||'chicago';
   if(!work)return{html:'',text:''};
@@ -859,7 +894,7 @@ function citeWork(work,opts){
   const pub=work.pub||{};
   const type=workType(work);
   const locs=citeLocs(o.locators);
-  if(isCslStyle(style)){const r=cslCite(style,work,o);if(r)return r;return citeWork(work,{...o,style:'chicago'})}
+  if(isCslStyle(style)){const r=cslCite(style,work,o);if(r)return r;return citeWorkCore(work,{...o,style:'chicago'})}
   if(style!=='chicago'&&style!=='mla'){
     const cs=(DB.settings.custom_styles||[]).find(x=>x.id===style);
     if(cs)return renderCustomStyle(cs,o,work,authors,editors,trans,pub,locs);
@@ -1177,11 +1212,16 @@ function cslCite(style,work,o){
 }
 // a run of notes as one document: full note first, shortened after (note styles); in-text styles cite each
 function cslCiteRun(style,notes){
+  if(notes.some(n=>!W(n.work_id))){        // a note with no work has nothing to cite; the rest still do
+    const has=notes.filter(n=>W(n.work_id)),r=has.length?cslCiteRun(style,has):[];let k=0;
+    return notes.map(n=>W(n.work_id)?r[k++]:{html:'',text:''})}
   const eng=CSL_ENG[style],def=CSL_STYLES[style];
   const cits=notes.map((n,i)=>{const w=W(n.work_id);const it=cslItem(w,n.chapter_title,n.chapter_author,style);
     return{citationID:'c'+i,citationItems:[cslCiteItem(it.id,n.locators)],properties:{noteIndex:def.note?i+1:0}}});
   cslSet(eng,[...new Set(cits.map(c=>c.citationItems[0].id))]);
-  return eng.rebuildProcessorState(cits,'html').map(r=>cslOut(r[2]));
+  const seen=new Set();   // the online source goes with the full note only, not the shortened ones after it
+  return eng.rebuildProcessorState(cits,'html').map((r,i)=>{const id=cits[i].citationItems[0].id,c=cslOut(r[2]);
+    if(seen.has(id))return c;seen.add(id);return addOnline(c,W(notes[i].work_id),'note',style)});
 }
 // a sorted, de-duplicated bibliography / reference list for a set of notes
 function cslBibliography(style,notes){
@@ -1189,7 +1229,7 @@ function cslBibliography(style,notes){
   const ids=[...new Set(notes.map(n=>cslItem(W(n.work_id),n.chapter_title,n.chapter_author,style).id))];
   cslSet(eng,ids);
   const b=eng.makeBibliography();
-  return((b&&b[1])||[]).map(cslOut);
+  return((b&&b[1])||[]).map((h,i)=>addOnline(cslOut(h),W(String((b[0].entry_ids[i]||[])[0]||'').split('|')[0]),'bib',style));
 }
 function builtinBibliography(notes){
   const seen=new Map();
@@ -2171,6 +2211,8 @@ async function fetchTcp(id,pasted){
   MW.title=d.title;MW.pub.type='book';
   Object.assign(MW.pub,{place:d.place,publisher:'',year:d.year,imprint:d.imprint,edition:d.edition});
   setPeople('author',d.people);
+  const ac=String(pasted||'').match(/Accessed\s+([A-Z][a-z]+ \d{1,2}, \d{4})/);   // only Harvard prints it
+  MW.pub.accessed=(ac&&ac[1])||MW.pub.accessed||new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
   MW.review_flag='';
   const missing=[!d.people.length&&'author',!d.place&&'place',!d.year&&'year'].filter(Boolean);
   LOOK={items:[],msg:'Filled in from the EEBO-TCP record of the original book ('+id+'). Check it, then Save.'
@@ -4282,6 +4324,11 @@ function _renderSettings(){
       ${(DB.settings.custom_styles||[]).map(cs=>`<option value="${cs.id}" ${DB.settings.citation_style===cs.id?'selected':''}>${esc(cs.name)}</option>`).join('')}
     </select>
     <p class="small muted" style="margin-top:6px">The official styles use the published Citation Style Language files (Chicago Manual of Style 18th ed.; Cite Them Right 12th ed.), run by citeproc-js, the engine Zotero uses. They download the first time you use them, then work from this device's copy.</p>
+    <label>Early books read online (EEBO, EEBO-TCP)</label>
+    <select onchange="setOnlineSource(this.value)">
+      ${[['none','Cite the original book only'],['bib','Name the online source in the bibliography only'],['both','Name it in footnotes and the bibliography']].map(([k,l])=>`<option value="${k}" ${onlineMode()===k?'selected':''}>${l}</option>`).join('')}
+    </select>
+    <p class="small muted" style="margin-top:6px">Applies to works with a Michigan EEBO-TCP link, or a ProQuest link and a date up to 1700. If a work has both, the first link in its URL list is the one named. In-text citations and shortened notes never carry it.</p>
     <div id="style-sample" class="small" style="margin-top:8px"></div>
     <div style="margin-top:12px">
       ${(DB.settings.custom_styles||[]).map(cs=>`<div class="row" style="margin:4px 0"><b class="small">${esc(cs.name)}</b><span class="small muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cs.note)}</span><button class="btn sm sec" onclick="delCustomStyle('${cs.id}')">Delete</button></div>`).join('')}
@@ -4364,7 +4411,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.16</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.17</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
