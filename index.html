@@ -847,6 +847,9 @@ function degreeLabel(d){d=String(d||'').trim();if(!d)return'PhD diss.';
   if(/^(th\.?m|m\.?a|m\.?th|m\.?phil|b\.?a|m\.?div)\.?$/i.test(d))return d.replace(/\./g,'')+' thesis';
   return d;}
 function workType(w){return(w&&w.pub&&WORK_TYPES[w.pub.type])?w.pub.type:'book'}
+// a verbatim imprint, ready to be followed by the year (which it often ends with already)
+function imprintText(pub){let s=String(pub.imprint||'').replace(/\s*::\s*/g,': ').trim();
+  const y=String(pub.year||'').trim();if(/^\d{4}$/.test(y))s=s.replace(new RegExp('\\s*[,.]\\s*(?:\\bM[DCLXVI]+\\.?\\s*)?\\[?\\b'+y+'\\??\\]?\\.?$'),'');return s}
 // returns {html, text} — html uses <i> for italics
 function citeWork(work,opts){
   // opts: {style:'chicago'|'mla', form:'note'|'bib'|'intext', locators, chapter_title, chapter_author}
@@ -871,10 +874,12 @@ function citeWork(work,opts){
     if(pub.place&&pub.publisher)bits.push(pub.place+': '+pub.publisher);
     else if(pub.publisher)bits.push(pub.publisher);
     else if(pub.place)bits.push(pub.place);
-    else if(pub.imprint)bits.push(pub.imprint.replace(/\s*::\s*/g,': '));
+    else if(pub.imprint)bits.push(imprintText(pub));
     if(pub.year)bits.push(pub.year);
     return bits.join(', ');
   };
+  // a numbered edition is cited ("5th ed."); "Kindle edition" and the like are not
+  const edn=/^\d+(st|nd|rd|th)\b/i.test(String(pub.edition||'').trim())?String(pub.edition).trim().replace(/\s*(edition|ed\.?)?$/i,' ed.'):'';
   // a part title (essay, treatise, discourse) inside the volume; its author defaults to the volume's
   const part=(o.chapter_title||'').trim(), partAuthor=(o.chapter_author||'').trim();
   const whoNote=partAuthor||nameList(authors,false), whoBib=partAuthor?partAuthorBib(partAuthor):nameList(authors,true);
@@ -978,7 +983,8 @@ function citeWork(work,opts){
       if(trans.length)s+='Translated by '+esc(nameList(trans,false))+'. ';
     }
     const pb=[];
-    if(pub.publisher)pb.push(esc(pub.publisher));else if(pub.imprint)pb.push(esc(pub.imprint.replace(/\s*::\s*/g,': ')));
+    if(edn)pb.push(esc(edn));
+    if(pub.publisher)pb.push(esc(pub.publisher));else if(pub.imprint)pb.push(esc(imprintText(pub)));
     if(pub.year)pb.push(esc(pub.year));
     if(part&&mlaPartPages)pb.push('pp. '+esc(mlaPartPages));
     s+=pb.join(', ')+'.';
@@ -992,6 +998,7 @@ function citeWork(work,opts){
       s=(whoBib?esc(whoBib)+'. ':'')+Q(part,'.')+' In '+T(work.title);
       if(editors.length)s+=', edited by '+esc(nameList(editors,false));
       // Chicago puts the chapter's page range after the editors: "…edited by X and Y, 33–52."
+      if(edn)s+=', '+esc(edn);
       const pp=partPages(work,part);if(pp)s+=', '+esc(pp);
       s+='. ';
     }else{
@@ -1001,6 +1008,7 @@ function citeWork(work,opts){
       if(authors.length&&editors.length)s+='Edited by '+esc(nameList(editors,false))+'. ';
       if(trans.length)s+='Translated by '+esc(nameList(trans,false))+'. ';
     }
+    if(edn&&!part)s+=esc(edn)+' ';
     const pb=pubBlock();
     s+=esc(pb)+'.';
     return wrap(s.replace(/\.\.$/,'.').replace(/\s+\.$/,'.'));
@@ -1017,6 +1025,7 @@ function citeWork(work,opts){
     if(authors.length&&editors.length)s+=', ed. '+esc(nameList(editors,false));
     if(trans.length)s+=', trans. '+esc(nameList(trans,false));
   }
+  if(edn)s+=', '+esc(edn);
   const pb=pubBlock();
   if(pb)s+=' ('+esc(pb)+')';
   if(locs)s+=', '+esc(locs);
@@ -1120,7 +1129,9 @@ function cslItem(w,ct,ca,style){
   }else{
     it.type='book';
     if(pub.publisher)it.publisher=pub.publisher;
-    else if(pub.imprint)it.publisher=pub.imprint.replace(/\s*::\s*/g,': ');
+    // early books: place and year are enough (and what NOB's own Chicago prints); the full imprint only when there is no place
+    else if(pub.place)it.publisher=pub.place;
+    else if(pub.imprint)it.publisher=imprintText(pub);
     if(pub.place&&pub.publisher)it['publisher-place']=pub.place;
     if(pub.volume)it.volume=String(pub.volume);
     const ed=String(pub.edition||'').trim();
@@ -1824,7 +1835,7 @@ function renderWorkModal(){
   $('modal').innerHTML=`
   <h3>${MW.id?'Edit work':'New work'}</h3>
   <div class="row" style="gap:5px;margin-bottom:6px">${typeSeg}</div>
-  <label>Find it — paste a full citation, a title, or a DOI</label>
+  <label>Find it — paste a full citation, a title, a DOI, or an EEBO-TCP (Michigan) citation or link</label>
   <div class="row"><input id="cp-in" style="flex:1" placeholder='e.g. Fulcher, "Puritans and the Passions," Journal of the History of the Behavioral Sciences 9:123-39'
      onkeydown="if(event.key==='Enter'){event.preventDefault();parseCitation()}">
   <button class="btn sm sec" onclick="parseCitation()" title="Split a pasted citation into the fields below, and look for matches online">Parse</button>
@@ -1956,6 +1967,7 @@ async function lookupOnline(extraQ){
   const typed=($('cp-in')&&$('cp-in').value.trim())||'';
   const q=extraQ||[title,author].filter(Boolean).join(' ')||typed;
   if(!q){toast('Enter a title (or paste a citation) first');return}
+  if(!extraQ&&tcpId(typed)){await fetchTcp(tcpId(typed),typed);return}
   LOOK={items:[],msg:'Searching Crossref, Open Library and Google Books…'};renderLook();
   const items=[],failed=[];
   const cr=crossrefSearch(q,5).then(r=>items.push(...r)).catch(()=>failed.push('Crossref'));
@@ -2075,8 +2087,110 @@ function parseArticleCitation(str){
   if(m[7])MW.pub.year=m[7];else{const y=str.match(/\b(1[5-9]\d\d|20\d\d)\b/);if(y)MW.pub.year=y[1]}
   return true;
 }
+/* ---- EEBO-TCP texts at the University of Michigan (v2.16) ----
+   Michigan's "Cite this item" text gives the title and a link but no author, place or date, and its site
+   turns away automated reading. The link does carry the text's TCP number (A02178), and the Text Creation
+   Partnership publishes the same text openly on GitHub, headed by the full catalogue record of the
+   original book. So: find the number, read that record, and fill the fields from it. */
+function tcpId(s){
+  s=String(s||'').trim();
+  const m=s.match(/(?:quod\.lib|name\.umdl)\.umich\.edu\/\S*?\b([ABEN]\d{5})\b/i)||s.match(/textcreationpartnership\/([ABEN]\d{5})\b/i)||s.match(/^([ABEN]\d{5})(?:\.\d+)*$/i);
+  return m?m[1].toUpperCase():'';
+}
+const isUmichCite=s=>/in the digital collection/i.test(s||'')&&/umich\.edu|university of michigan/i.test(s||'');
+async function tcpHeader(id){   // these files run to megabytes; stop reading once the record at the top is in
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),15000);
+  try{
+    const r=await fetch('https://raw.githubusercontent.com/textcreationpartnership/'+id+'/master/'+id+'.xml',{signal:ac.signal});
+    if(!r.ok)throw new Error(r.status);
+    const rd=r.body.getReader(),dec=new TextDecoder();let s='';
+    while(s.length<400000&&!s.includes('</sourceDesc>')){const{done,value}=await rd.read();if(done)break;s+=dec.decode(value,{stream:true})}
+    rd.cancel().catch(()=>{});
+    return s;
+  }finally{clearTimeout(t)}
+}
+// catalogue punctuation -> title punctuation; the "by so-and-so" statement isn't part of the title
+function tcpTitle(t){
+  t=String(t||'').replace(/\s+/g,' ').replace(/\u00b7/g,'.').trim().split(/\s\/\s/)[0];
+  t=t.replace(/([.:;,?!])\s+(?:By|Penned by|VV?ritten by|Written by|Made by)\s+(?:that |the )?[A-Z][^]{0,140}$/,'$1');
+  return t.replace(/\s+([:;,.?!])(?!\.)/g,'$1').replace(/\s*\.\.\.$/,'').replace(/[\s.,:;/]+$/,'').trim();
+}
+const TCP_ORD=[[/^(second|2)/,2],[/^(third|3)/,3],[/^(four|4)/,4],[/^(fift|fyft|5)(?!ee|y)/,5],[/^(sixt|syxt|6)(?!ee|y)/,6],[/^(se[uv]enth|7)/,7],[/^(eight|8)(?!ee|y)/,8],[/^(ninth|9)/,9],[/^(tenth|10)/,10],[/^(ele[uv]enth|11)/,11],[/^(twel[fv]t?|12)/,12],[/^(thirteenth|13)/,13],[/^(fo[u]?rteenth|14)/,14],[/^(fifteenth|15)/,15]];
+function tcpEdition(s){
+  s=String(s||'').toLowerCase();const e=s.search(/\bedition/);if(e<0)return'';
+  const w=s.slice(0,e).split(/[^a-z0-9]+/).filter(Boolean);if(w.length>6)return'';
+  for(const x of w){const d=x.match(/^(\d+)(st|nd|rd|th)?$/);let n=d?+d[1]:0;
+    if(!d)for(const[re,v]of [...TCP_ORD].reverse())if(re.test(x)){n=v;break}
+    if(n>1&&n<100)return n+(n%10===2&&n!==12?'nd':n%10===3&&n!==13?'rd':n%10===1&&n!==11?'st':'th')+' ed.'}
+  return'';
+}
+function tcpPerson(a){
+  let s=String(a||'').replace(/\s+/g,' ').replace(/\([^)]*\)/g,'').trim();
+  // drop dates, "17th cent.", role codes and the title of a work the person is filed under
+  const bits=s.split(',').map(x=>x.trim());
+  if(/^of\s/.test(bits[1]||''))return{first:'',middle:'',last:bits[0]+' '+bits[1].replace(/\.$/,'')};   // Caradoc, of Llancarvan
+  const keep=[bits[0]];
+  if(bits[1]&&!/\d|^(d|b|fl|ca|active)\b\.?/.test(bits[1]))keep.push(bits[1]);
+  const last=keep[0].replace(/\.$/,'').trim(),g=(keep[1]||'').replace(/\s+(?!van\b|von\b|der\b|del\b)[a-z]{3,}\b.*$/,'').replace(/([a-z]{2,})\.\s*(aut|edt|trl)?$/,'$1').split(/\s+/).filter(Boolean);
+  if(!g.length){const w=last.split(' ');return /^([A-Z]\.? ?)+$/.test(last)&&w.length>1?{first:w.slice(0,-1).join(' '),middle:'',last:w.at(-1)+'.'}:{first:'',middle:'',last}}
+  return{first:g[0],middle:g.slice(1).join(' '),last};
+}
+function tcpRecord(id,xml){
+  const m=xml.match(/<biblFull>[^]*?<\/biblFull>/)||xml.match(/<fileDesc>[^]*?<\/titleStmt>/);if(!m)return null;
+  const doc=new DOMParser().parseFromString(m[0].startsWith('<fileDesc')?m[0]+'</fileDesc>':m[0],'text/xml');
+  const all=t=>[...doc.getElementsByTagName(t)].map(e=>e.textContent.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const title=all('title')[0];if(!title||doc.getElementsByTagName('parsererror').length)return null;
+  const rawPlace=all('pubPlace')[0]||'',rawPub=all('publisher')[0]||'',rawDate=all('date')[0]||'',ed=all('edition')[0]||'';
+  const yr=(rawDate.match(/\[[^\]]*?(1[4-9]\d\d)/)||rawDate.match(/(1[4-9]\d\d)/)||[])[1]||'';
+  let place=rawPlace.replace(/[[\]?]/g,'').replace(/\bi\.e\..*$/,'').replace(/^\s*(?:(?:Re-?)?[IJ]?m?printed\s+)?(?:(?:at|in)\s+)?/i,'').split(/[,:;]/)[0].trim();
+  if(/^s\.?\s*l\.?$/i.test(place))place='';
+  const imprint=[rawPlace.replace(/\s*[,:]*\s*:\s*$/,''),[rawPub.replace(/[\s,]+$/,''),rawDate.replace(/\.$/,'')].filter(Boolean).join(', ')].filter(Boolean).join(': ');
+  const seen=new Set(),people=all('author').filter(a=>!seen.has(a)&&seen.add(a));
+  return{id,title:tcpTitle(title),rawTitle:title,people:people.slice(0,1).map(tcpPerson),
+    others:people.slice(1).filter(a=>!/\baut\b|attributed/.test(a)).map(a=>composeName(tcpPerson(a)).name),place,year:yr,edition:tcpEdition(ed),editionNote:ed,imprint,
+    dateNote:/\?|between|\bca?\.|\d-\d|\bor\b/i.test(rawDate)?rawDate.replace(/[[\]]/g,''):''};
+}
+function addTcpUrl(id){
+  const u='https://name.umdl.umich.edu/'+id+'.0001.001';
+  MW.urls=(MW.urls||[]).filter(x=>!(tcpId(x)===id&&/name\.umdl/.test(x)));
+  MW.urls.push(u);
+}
+async function fetchTcp(id,pasted){
+  const mw=MW,typed=$('cp-in')?$('cp-in').value:'';
+  LOOK={items:[],msg:'Reading the EEBO-TCP catalogue record for '+id+'\u2026'};renderLook();
+  let d=null,gone=false;
+  try{d=tcpRecord(id,await tcpHeader(id))}catch(e){gone=e.message==='404'}
+  if(MW!==mw)return;                       // the window was closed or another work opened meanwhile
+  addTcpUrl(id);
+  if(!d){
+    const t=umichTitle(pasted);if(t)MW.title=t;
+    LOOK={items:[],msg:(gone?'There is no open catalogue record for '+id+'.':'The catalogue record for '+id+' could not be reached. Check your connection and try again.')
+      +(t?' The title was filled in from what you pasted;':'')+' Michigan\u2019s citation leaves out the author, place and year, so please add those yourself.'};
+    renderWorkModal();if($('cp-in'))$('cp-in').value=typed;return;
+  }
+  MW.title=d.title;MW.pub.type='book';
+  Object.assign(MW.pub,{place:d.place,publisher:'',year:d.year,imprint:d.imprint,edition:d.edition});
+  setPeople('author',d.people);
+  MW.review_flag='';
+  const missing=[!d.people.length&&'author',!d.place&&'place',!d.year&&'year'].filter(Boolean);
+  LOOK={items:[],msg:'Filled in from the EEBO-TCP record of the original book ('+id+'). Check it, then Save.'
+    +(d.others.length?' Also named in the record: '+d.others.join(', ')+'. Add them as editor or translator if you cite them.':'')
+    +(d.editionNote&&!d.edition?' Edition statement: \u201c'+d.editionNote.replace(/[\s/]+$/,'')+'\u201d':'')
+    +(d.dateNote?' The catalogue marks the date as uncertain: '+d.dateNote+'.':'')
+    +(missing.length?' The record gives no '+missing.join(' or ')+'.':'')};
+  renderWorkModal();if($('cp-in'))$('cp-in').value=typed;
+}
+function umichTitle(s){
+  const m=String(s||'').match(/^([^]*?)["\u201d]?\s*In the digital collection/i);
+  return m?tcpTitle(m[1].replace(/^\s*["\u201c]|["\u201d]\s*$/g,'')):'';
+}
 async function parseCitation(){
   const raw=$('cp-in').value.trim();if(!raw)return;
+  const tcp=tcpId(raw);if(tcp){await fetchTcp(tcp,raw);return}
+  if(isUmichCite(raw)){           // Michigan's wording but no usable link: never let it land in place/publisher
+    const t=umichTitle(raw);if(t)MW.title=t;
+    LOOK={items:[],msg:'Title filled in. Michigan\u2019s citation has no author, place or year; paste the item\u2019s link as well and NOB will look them up.'};
+    renderWorkModal();$('cp-in').value=raw;return}
   const doi=(raw.match(/\b10\.\d{4,9}\/[^\s"'<>]+/)||[])[0];
   if(doi){await fetchDoi(doi.replace(/[.,;)\]]+$/,''));return}
   (raw.match(/https?:\/\/[^\s"']+/g)||[]).forEach(u=>{u=u.replace(/[.,;)\]]+$/,'');if(!MW.urls.includes(u))MW.urls.push(u)});
@@ -2130,6 +2244,10 @@ async function fetchDoi(doi){
   }catch(e){LOOK={items:[],msg:'No Crossref record for that DOI.'};renderLook()}
 }
 async function fetchUrlMeta(){
+  // an EEBO-TCP link wins: what is in the Find box, else this work's links, else a Michigan citation kept in its notes
+  const typed=($('cp-in')&&$('cp-in').value.trim())||'';
+  const tcp=typed?tcpId(typed):((MW.urls||[]).map(tcpId).find(Boolean)||tcpId(stripHtml(MW.notes||'')));
+  if(tcp){await fetchTcp(tcp,typed);return}
   let url=(MW.urls&&MW.urls[0])||(($('cp-in').value.match(/https?:\/\/\S+/)||[])[0])||prompt('Paste the URL to read metadata from:');
   if(!url)return;
   if(!/^https?:\/\//.test(url))url='https://'+url;
@@ -4246,7 +4364,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.15.1</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.16</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

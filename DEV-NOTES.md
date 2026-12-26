@@ -552,3 +552,10 @@ session-info tools for full history).
 - A box starting at a short, mostly italic note ("27 Door of Salvation, V:105.") lost that line: `build` took it for a running head. Lines with a note number, in the footnotes, or ending in punctuation are now never treated as one (`rh`).
 - No opening quote mark is added to an italic word when both readings are sure there isn't one; "V: 105" set tight is joined; misread "Attributes" is corrected.
 
+## v2.16 — 2026-12-26 — EEBO-TCP (University of Michigan) citations
+- Paste Michigan's "Cite this item" text, a quod.lib / name.umdl link, or a bare number (A02178) in the work window's Find box; Parse, Look up and From URL all recognise it. From URL with an empty box also uses the work's own links, then a Michigan citation kept in its notes.
+- Michigan's citation has no author/place/year and its site refuses automated reading (Cloudflare). `tcpId` takes the TCP number from the link; `tcpHeader` reads the top of `raw.githubusercontent.com/textcreationpartnership/<id>/master/<id>.xml` (CORS open; stops at `</sourceDesc>`); `tcpRecord` reads `<biblFull>`, the catalogue record of the ORIGINAL book. A, B, E and N numbers; not ECCO's K numbers.
+- Fills title (without the "/ by ..." statement), first-named author, place, year, numbered edition, full imprint; publisher is left blank on purpose, so citations read (London, 1612). Other names, unnumbered edition statements and uncertain dates are shown in the message, not guessed at. Nothing is saved until Save.
+- If the record can't be reached, only the title and link are filled; Michigan's wording never lands in place/publisher.
+- Built-in Chicago and MLA now print numbered editions ("5th ed."); "Kindle edition" etc. still aren't printed. An imprint that ends with the year no longer repeats it (`imprintText`). Official CSL styles use the place alone when there is a place but no publisher.
+
