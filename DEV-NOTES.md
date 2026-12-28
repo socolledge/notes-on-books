@@ -564,3 +564,12 @@ session-info tools for full history).
 - Settings → "Early books read online": `DB.settings.online_source` = none | bib (default) | both. `addOnline` wraps the output of `citeWorkCore`, `cslBibliography` and `cslCiteRun` (first, full note only). `onlineSource` uses the first matching link in the work's URL list: a Michigan/TCP link (name + permalink), or ProQuest with a date up to 1700 (name only; those links are tied to a session). Custom templates are left alone.
 - Reading a TCP record stores `pub.accessed` (from the pasted citation, else today); only Harvard prints it.
 - Fixed: copying several results in an official style failed if one of the notes had no work attached.
+
+## v2.18 - BibTeX and ProQuest
+
+- ProQuest pages need a library login, so NOB never fetches them (nor sends them to a relay site); a ProQuest link in the Find box is kept (cut to its permanent /docview/ form) and NOB says to use Cite > BibTeX.
+- `parseStructured` runs first in `parseCitation`, and in the link and lookup buttons: BibTeX (`readBibtex`, `applyBibtex`), a ProQuest link, or the heading text of a ProQuest page (`readProquestHead`, `applyProquestHead`).
+- ProQuest BibTeX lacks two things: the printer's statement of early books and the university of dissertations. The line under the title on the page has both; pasting it second (or together with the BibTeX) fills them. It never overwrites an existing title or author.
+- Early books (to 1700): `tcpTitle` plus `dropByline` trim "Written by the godly and learned ..." from the title. ProQuest's `pages` for books is the collation, so it is ignored. Capitals-only titles and names are put in ordinary capitals (`unshout`).
+- `@incollection` fills the book and its editors, and names the chapter for the note's cited part title.
+- On narrow screens (iPad upright) the details panel used to cover the work dialog; the dialog is now above it (z-index 75; suggestion lists 80).

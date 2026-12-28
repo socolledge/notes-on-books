@@ -265,7 +265,7 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 .list-item:hover{border-color:var(--accent2)}
 .list-item .grow{flex:1;min-width:0}
 /* ---------- modal ---------- */
-#modal-bg{position:fixed;inset:0;background:rgba(40,32,22,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:30px 14px;overflow-y:auto}
+#modal-bg{position:fixed;inset:0;background:rgba(40,32,22,.45);z-index:75;display:flex;align-items:flex-start;justify-content:center;padding:30px 14px;overflow-y:auto}
 #modal{background:var(--panel);border-radius:14px;max-width:640px;width:100%;padding:20px;max-height:none}
 #modal h3{margin:0 0 10px}
 /* ---------- toast ---------- */
@@ -287,7 +287,7 @@ table.tags td{border-bottom:1px solid var(--line);padding:6px 8px;font-size:13.5
 #rte-n,#rte-n *{font-family:var(--nfont)!important;font-size:var(--nsize)!important;line-height:1.55!important}
 .note-card .q,.note-card .q *{font-family:var(--qfont)!important;font-size:var(--qsize)!important;line-height:1.6!important}
 .note-card .n,.note-card .n *{font-family:var(--nfont)!important;font-size:var(--nsize)!important;line-height:1.55!important}
-.ac-box{position:fixed;z-index:70;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);max-height:220px;overflow-y:auto;font-size:13.5px}
+.ac-box{position:fixed;z-index:80;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);max-height:220px;overflow-y:auto;font-size:13.5px}
 .ac-item{padding:7px 12px;cursor:pointer}
 .looktop{display:flex;align-items:center;gap:8px;margin:6px 0 4px}
 .lookscroll{max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:2px 4px}
@@ -1875,7 +1875,7 @@ function renderWorkModal(){
   $('modal').innerHTML=`
   <h3>${MW.id?'Edit work':'New work'}</h3>
   <div class="row" style="gap:5px;margin-bottom:6px">${typeSeg}</div>
-  <label>Find it — paste a full citation, a title, a DOI, or an EEBO-TCP (Michigan) citation or link</label>
+  <label>Find it — paste a full citation, a title, a DOI, BibTeX (ProQuest: Cite → BibTeX), or an EEBO-TCP (Michigan) link</label>
   <div class="row"><input id="cp-in" style="flex:1" placeholder='e.g. Fulcher, "Puritans and the Passions," Journal of the History of the Behavioral Sciences 9:123-39'
      onkeydown="if(event.key==='Enter'){event.preventDefault();parseCitation()}">
   <button class="btn sm sec" onclick="parseCitation()" title="Split a pasted citation into the fields below, and look for matches online">Parse</button>
@@ -2007,6 +2007,7 @@ async function lookupOnline(extraQ){
   const typed=($('cp-in')&&$('cp-in').value.trim())||'';
   const q=extraQ||[title,author].filter(Boolean).join(' ')||typed;
   if(!q){toast('Enter a title (or paste a citation) first');return}
+  if(!extraQ&&isBibtex(typed)&&parseStructured(typed))return;
   if(!extraQ&&tcpId(typed)){await fetchTcp(tcpId(typed),typed);return}
   LOOK={items:[],msg:'Searching Crossref, Open Library and Google Books…'};renderLook();
   const items=[],failed=[];
@@ -2182,8 +2183,7 @@ function tcpRecord(id,xml){
   const title=all('title')[0];if(!title||doc.getElementsByTagName('parsererror').length)return null;
   const rawPlace=all('pubPlace')[0]||'',rawPub=all('publisher')[0]||'',rawDate=all('date')[0]||'',ed=all('edition')[0]||'';
   const yr=(rawDate.match(/\[[^\]]*?(1[4-9]\d\d)/)||rawDate.match(/(1[4-9]\d\d)/)||[])[1]||'';
-  let place=rawPlace.replace(/[[\]?]/g,'').replace(/\bi\.e\..*$/,'').replace(/^\s*(?:(?:Re-?)?[IJ]?m?printed\s+)?(?:(?:at|in)\s+)?/i,'').split(/[,:;]/)[0].trim();
-  if(/^s\.?\s*l\.?$/i.test(place))place='';
+  const place=earlyPlace(rawPlace);
   const imprint=[rawPlace.replace(/\s*[,:]*\s*:\s*$/,''),[rawPub.replace(/[\s,]+$/,''),rawDate.replace(/\.$/,'')].filter(Boolean).join(', ')].filter(Boolean).join(': ');
   const seen=new Set(),people=all('author').filter(a=>!seen.has(a)&&seen.add(a));
   return{id,title:tcpTitle(title),rawTitle:title,people:people.slice(0,1).map(tcpPerson),
@@ -2226,8 +2226,137 @@ function umichTitle(s){
   const m=String(s||'').match(/^([^]*?)["\u201d]?\s*In the digital collection/i);
   return m?tcpTitle(m[1].replace(/^\s*["\u201c]|["\u201d]\s*$/g,'')):'';
 }
+/* ---- BibTeX, and ProQuest page headings (v2.18) ----
+   ProQuest pages sit behind a library login, so a link alone can't be read. Its Cite window offers BibTeX,
+   the only format there with every field labelled. Two things BibTeX leaves out are in the heading of the
+   ProQuest page: the printer's statement of an early book and the university of a dissertation. Either can
+   be pasted into the Find box, separately or together. */
+const isBibtex=s=>/@[a-z]+\s*\{/i.test(s||'')&&/\b(title|author|year)\s*=/i.test(s||'');
+const isProquestUrl=s=>/^\s*https?:\/\/[^/\s]*proquest\.com\/\S*\s*$/i.test(s||'');
+function bibValue(v){
+  const C={'"':'\u0308',"'":'\u0301','`':'\u0300','^':'\u0302','~':'\u0303','=':'\u0304','.':'\u0307'};
+  return v.replace(/\\(["'`^~=.])\s*\{?\\?([A-Za-z])\}?/g,(m,a,c)=>(c+C[a]).normalize('NFC')).replace(/\\c\s*\{?([A-Za-z])\}?/g,(m,c)=>(c+'\u0327').normalize('NFC'))
+    .replace(/\\([&%$#_{}])/g,'$1').replace(/[{}]/g,'').replace(/\s+/g,' ').trim();
+}
+// one link per ProQuest item: search-session links are cut to the permanent form, and a fuller one replaces it
+const pqId=u=>/proquest\.com/i.test(u||'')?((u.match(/\/docview\/(\d+)/)||[])[1]||''):'';
+function addProquestUrl(u){
+  const id=pqId(u);if(id&&/[?]|fulltext/i.test(u))u='https://www.proquest.com/docview/'+id;
+  const i=id?MW.urls.findIndex(x=>pqId(x)===id):MW.urls.indexOf(u);
+  if(i<0)MW.urls.push(u);else if(u.length>MW.urls[i].length||/[?]|fulltext/i.test(MW.urls[i]))MW.urls[i]=u;
+}
+function readBibtex(s){
+  const m=s.match(/@([a-z]+)\s*\{/i);if(!m)return null;
+  const f={_kind:m[1].toLowerCase()};let i=m.index+m[0].length,depth=0;
+  const re=/([a-z][\w-]*)\s*=\s*/iy;
+  while(i<s.length){
+    re.lastIndex=i;const k=re.exec(s);
+    if(!k){if(s[i]==='}')break;i++;while(i<s.length&&/\w/.test(s[i])&&/\w/.test(s[i-1]))i++;continue}
+    i=re.lastIndex;let v='';
+    if(s[i]==='{'){depth=1;let j=i+1;while(j<s.length&&depth){if(s[j]==='\\')j++;else if(s[j]==='{')depth++;else if(s[j]==='}')depth--;j++}v=s.slice(i+1,depth?j:j-1);i=j}
+    else if(s[i]==='"'){let j=i+1,d=0;while(j<s.length&&(s[j]!=='"'||d)){if(s[j]==='{')d++;else if(s[j]==='}')d--;j++}v=s.slice(i+1,j);i=j+1}
+    else{const e=s.slice(i).search(/[,}]/);v=e<0?s.slice(i):s.slice(i,i+e);i+=v.length}
+    const key=k[1].toLowerCase();if(!(key in f))f[key]=bibValue(v);
+  }
+  f._end=i;return f;
+}
+// SHOUTED headings in older records -> ordinary headline capitals
+function unshout(t,name){
+  if(!t||t.length<5||/[a-z]/.test(t)||!/[A-Z]{3}/.test(t))return t;
+  const small=/^(a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|over|the|to|with)$/;
+  return t.toLowerCase().replace(/[a-z\u00e0-\u00ff]+(?:['\u2019][a-z]+)?/g,(w,i)=>!name&&i&&small.test(w)&&!/[:.?!]\s*$/.test(t.slice(0,i))?w:w[0].toUpperCase()+w.slice(1));
+}
+function bibPeople(s){
+  return String(s||'').split(/\s+and\s+/i).map(x=>unshout(x.trim(),true)).filter(x=>x&&!isNotAName(x)&&!/^others$/i.test(x)).map(x=>/,/.test(x)?tcpPerson(x):splitName(x));
+}
+// "Written by the Godly and learned, William Ames, ... Friesland." in mid-title names the author; it isn't title
+function dropByline(t,last){
+  if(!last)return t;const n=last.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return t.replace(new RegExp('([.:;])\\s+(?:By|(?:W|VV)ritten by|Penned by|Made by)\\s[^.]*\\b'+n+'\\b[^.]*\\.(?=\\s+[A-Z])'),'$1');
+}
+function earlyPlace(s){
+  const p=String(s||'').replace(/[[\]?]/g,'').replace(/\bi\.e\..*$/,'').replace(/^\s*(?:(?:Re-?)?[IJ]?m?printed\s+)?(?:(?:at|in)\s+)?/i,'').split(/[,:;]/)[0].trim();
+  return /^s\.?\s*l\.?$/i.test(p)?'':p;
+}
+function readProquestHead(s){
+  s=s.replace(/\s+/g,' ').trim();
+  const th=s.match(/^(?:.*?[^\w,]\s*)??([A-Z][\w'\u2019-]+(?: [A-Z][\w'\u2019-]+)?, [A-Z][^,]*?)\.\s*([A-Z][^]*?)\s*(?:\(([^)]*)\))?\s*ProQuest Dissertations (?:&|and) Theses(?: Global)?\s*,?\s*((?:19|20)\d\d)/);
+  if(th&&/universit|college|seminary|school|institut|academy/i.test(th[2])&&!/["\u201c\u201d]|\bdiss\b|\bthesis\b/i.test(th[2]))return{kind:'thesis',person:th[1],institution:th[2].trim(),year:th[4]};
+  const im=s.match(/[\d\])]\s*(?:p|leaves|leaf|v)\.?\)?[\s:;.,]+([A-Z[][^]*?\b1[4-7]\d\d\??\]?)/);
+  if(!im)return null;
+  const o={kind:'book',imprint:im[1].replace(/\s+:/g,':').trim()};
+  o.place=/:/.test(o.imprint)?earlyPlace(o.imprint.split(':')[0]):'';
+  o.year=(o.imprint.match(/1[4-7]\d\d(?=\??\]?$)/)||[''])[0];
+  const b=s.match(/^(?:.*?Full Text\s*\|?\s*Book\s*)?(.*?)\s*Bibliographic name\/number:\s*(.*)$/i),rest=b?b[2]:s;
+  if(b&&b[1].length>7)o.title=b[1];
+  const pe=rest.slice(0,rest.search(/[\d\])]\s*(?:p|leaves|leaf|v)\b/)).match(/(?:^|\.\s*|\s)([A-Z][\w'\u2019-]+(?: [A-Z][\w'\u2019-]+)?, [A-Z][\w.' -]*?(?:, [^[]*?\d{4}\??)?)\.?\s*(?:\[|\d+,|\d+ p)/);
+  if(pe)o.person=pe[1];
+  if(!o.person&&!o.title&&!/^[[\d]/.test(s))return null;   // an ordinary citation that happens to say "340 p."
+  return o;
+}
+function applyBibtex(raw){
+  const f=readBibtex(raw);if(!f||!f.title&&!f.booktitle)return false;
+  const other=raw.replace(raw.slice(raw.search(/@[a-z]+\s*\{/i),f._end+1),' ').trim();
+  const yr=((f.year||f.date||'').match(/\b(1[4-9]\d\d|20\d\d)\b/)||[''])[0],early=yr&&+yr<=1700,P=MW.pub;
+  const pq=/proquest\.com/i.test(f.url||'');
+  const part=/^(incollection|inbook|inproceedings|conference)$/.test(f._kind)&&f.booktitle;
+  const people=bibPeople(f.author),eds=bibPeople(f.editor),miss=[];
+  let title=unshout(part?f.booktitle:f.title);
+  if(early)title=tcpTitle(dropByline(title,people[0]&&people[0].last));
+  MW.title=title.replace(/([^.])\.$/,'$1');
+  if(part)setPeople('editor',eds);
+  else{setPeople('author',people);if(eds.length)setPeople('editor',eds)}
+  if(yr)P.year=yr;
+  if(f.doi)P.doi=f.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i,'');
+  if(f._kind==='article'){
+    P.type='article';Object.assign(P,{journal:f.journal||f.journaltitle||'',volume:f.volume||'',issue:f.number||f.issue||'',pages:(f.pages||'').replace(/\s*(--|\u2013)\s*/g,'-')});
+    if(!P.journal)miss.push('journal');
+  }else if(/thesis$/.test(f._kind)){
+    P.type='thesis';P.degree=/^master/.test(f._kind)?(P.degree&&!/^ph/i.test(P.degree)?P.degree:'MA'):(P.degree||'PhD');
+    P.institution=f.school||f.institution||P.institution||'';
+    if(!P.institution)miss.push('university');
+  }else if(/^(online|electronic|www)$/.test(f._kind)){P.type='web';P.site=f.organization||f.publisher||P.site||''}
+  else{
+    P.type='book';P.place=earlyPlace(f.address||f.location||'');P.publisher=early?'':(f.publisher||'');P.edition=tcpEdition((f.edition||'')+' edition');
+    if(early&&f.publisher)P.imprint=[f.address,f.publisher+', '+yr].filter(Boolean).join(': ');
+    if(f.isbn)P.isbn=f.isbn;
+    if(!P.place&&early)miss.push('place');if(!early&&!P.publisher)miss.push('publisher');
+  }
+  if(!people.length&&!part&&!eds.length)miss.push('author');if(!yr)miss.push('year');
+  const u=(f.url||'').match(/^https?:\/\/\S+$/);if(u)addProquestUrl(u[0]);
+  MW.review_flag='';
+  const head=other&&readProquestHead(other);if(head)applyProquestHead(head,true);
+  if(head&&head.institution)miss.splice(0,miss.length,...miss.filter(x=>x!=='university'));
+  let msg='Filled in from the BibTeX citation. Check it, then Save.';
+  if(part)msg+=' This is a chapter: \u201c'+f.title+'\u201d. Set that as the cited part title on your note.';
+  if(miss.length)msg+=' It gives no '+miss.join(' or ')+'.';
+  if(pq&&early&&!P.imprint)msg+=' To add the printer\u2019s statement too, copy the line under the title on the ProQuest page (\u201c\u2026p. London: printed by\u2026\u201d), paste it here and press Parse.';
+  if(pq&&P.type==='thesis'&&!P.institution)msg+=' Copy the line under the title on the ProQuest page (author, university, year), paste it here and press Parse to add it.';
+  LOOK={items:[],msg};return true;
+}
+// fills what is missing; an existing title or author is left alone
+function applyProquestHead(h,quiet){
+  const P=MW.pub,did=[];
+  if(h.kind==='thesis'){P.type='thesis';P.degree=P.degree||'PhD';P.institution=h.institution;did.push('university')}
+  else{P.type='book';P.imprint=h.imprint;did.push('printer\u2019s statement');if(!P.place&&h.place){P.place=h.place;did.push('place')}}
+  if(!P.year&&h.year){P.year=h.year;did.push('year')}
+  if(!MW._authors.length&&h.person){setPeople('author',[tcpPerson(h.person)]);did.push('author')}
+  if(!String(MW.title||'').trim()&&h.title){MW.title=tcpTitle(dropByline(h.title,h.person&&tcpPerson(h.person).last));did.push('title')}
+  if(!quiet)LOOK={items:[],msg:'Added from the ProQuest page: '+did.join(', ')+'. Check it, then Save.'};
+}
+// true when the text was one of the above and has been dealt with
+function parseStructured(raw){
+  if(isBibtex(raw)){if(!applyBibtex(raw))return false}
+  else if(isProquestUrl(raw)){
+    addProquestUrl(raw.trim());
+    LOOK={items:[],msg:'ProQuest pages need your library login, so NOB can\u2019t read this link. On the ProQuest page, click Cite, choose BibTeX, press Copy, then paste it here and press Parse.'};
+  }else{const h=/ProQuest Dissertations|Bibliographic name\/number|\bp\.\s*[:;]?\.?\s*\[?[A-Z][^:]{1,40}:/.test(raw)&&!/^\s*["\u201c]/.test(raw)&&readProquestHead(raw);if(!h)return false;applyProquestHead(h)}
+  renderWorkModal();if($('cp-in'))$('cp-in').value=raw;return true;
+}
 async function parseCitation(){
   const raw=$('cp-in').value.trim();if(!raw)return;
+  const te=$('mw-title');if(te)MW.title=te.value;
+  if(parseStructured(raw))return;
   const tcp=tcpId(raw);if(tcp){await fetchTcp(tcp,raw);return}
   if(isUmichCite(raw)){           // Michigan's wording but no usable link: never let it land in place/publisher
     const t=umichTitle(raw);if(t)MW.title=t;
@@ -2290,6 +2419,8 @@ async function fetchUrlMeta(){
   const typed=($('cp-in')&&$('cp-in').value.trim())||'';
   const tcp=typed?tcpId(typed):((MW.urls||[]).map(tcpId).find(Boolean)||tcpId(stripHtml(MW.notes||'')));
   if(tcp){await fetchTcp(tcp,typed);return}
+  if(typed&&parseStructured(typed))return;
+  if(!typed&&isProquestUrl((MW.urls||[])[0])){parseStructured(MW.urls[0]);$('cp-in').value='';return}   // never sent to a relay site
   let url=(MW.urls&&MW.urls[0])||(($('cp-in').value.match(/https?:\/\/\S+/)||[])[0])||prompt('Paste the URL to read metadata from:');
   if(!url)return;
   if(!/^https?:\/\//.test(url))url='https://'+url;
@@ -4411,7 +4542,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.17</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.18</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
