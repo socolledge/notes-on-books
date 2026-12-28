@@ -268,6 +268,17 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 #modal-bg{position:fixed;inset:0;background:rgba(40,32,22,.45);z-index:75;display:flex;align-items:flex-start;justify-content:center;padding:30px 14px;overflow-y:auto}
 #modal{background:var(--panel);border-radius:14px;max-width:640px;width:100%;padding:20px;max-height:none}
 #modal h3{margin:0 0 10px}
+/* ---------- a work's citation forms ---------- */
+#wc-panel{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:9px 12px;margin:10px 0 4px}
+.wc-head{display:flex;align-items:center;gap:10px}
+.wc-head label{margin:0;flex:none}
+.wc-head select{flex:1;min-width:0;font-size:12.5px;padding:4px 6px}
+#wc-body{margin-top:4px}
+.wc-row{display:grid;grid-template-columns:92px 1fr auto;gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--line)}
+.wc-row:first-child{border-top:none}
+.wc-l{font-size:12.5px;color:var(--muted);padding-top:2px}
+.wc-t{font-family:var(--serif);line-height:1.4;overflow-wrap:anywhere;user-select:text}
+@media(max-width:520px){.wc-row{grid-template-columns:1fr auto}.wc-t{grid-column:1/-1;grid-row:2}}
 /* ---------- help for the Find it box ---------- */
 #find-help{border:none;border-radius:14px;padding:0;width:min(680px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 40px);background:var(--panel);color:var(--ink);box-shadow:0 20px 60px rgba(40,32,22,.35)}
 #find-help::backdrop{background:rgba(40,32,22,.45)}
@@ -386,7 +397,7 @@ table.tags td{border-bottom:1px solid var(--line);padding:6px 8px;font-size:13.5
   </div>
 </div>
 
-<div id="modal-bg" class="hidden" onclick="if(event.target===this)backdropClose()"><div id="modal"></div></div>
+<div id="modal-bg" class="hidden" onclick="if(event.target===this)backdropClose()"><div id="modal" onchange="if(event.target.id!=='wc-style')citePanelSoon()"></div></div>
 <dialog id="find-help" aria-labelledby="fh-h" onclick="if(event.target===this)this.close()" onkeydown="event.stopPropagation()">
 <div class="fh-top"><h3 id="fh-h">Adding a work from a citation or link</h3><button class="btn sm sec" onclick="$('find-help').close()">Close</button></div>
 <div class="fh-body">
@@ -571,8 +582,8 @@ async function saveSettings(){await sb.from('settings').upsert({user_id:USER.id,
 
 /* ================= helpers ================= */
 const P=id=>DB.people.find(p=>p.id===id);
-const W=id=>DB.works.find(w=>w.id===id);
-const contribs=(wid,role)=>DB.wc.filter(c=>c.work_id===wid&&(!role||c.role===role)).sort((a,b)=>a.position-b.position).map(c=>P(c.person_id)).filter(Boolean);
+const W=id=>id==='__draft'?(DRAFT&&DRAFT.w):DB.works.find(w=>w.id===id);   // '__draft' = the work open in the dialog, unsaved
+const contribs=(wid,role)=>wid==='__draft'?(DRAFT?(role?DRAFT[role]||[]:[...DRAFT.author,...DRAFT.editor,...DRAFT.translator]):[]):DB.wc.filter(c=>c.work_id===wid&&(!role||c.role===role)).sort((a,b)=>a.position-b.position).map(c=>P(c.person_id)).filter(Boolean);
 const allTags=()=>{const s=new Set();DB.notes.forEach(n=>(n.tags||[]).forEach(t=>s.add(t)));return[...s].sort((a,b)=>a.localeCompare(b))};
 const tagCounts=()=>{const m={};DB.notes.forEach(n=>(n.tags||[]).forEach(t=>m[t]=(m[t]||0)+1));return m};
 function invertName(p){return p.sort_name&&p.sort_name.includes(',')?p.sort_name:p.name}
@@ -1354,15 +1365,16 @@ async function copyRich(html,text){
 /* ---- Chicago short form: "Owen, Overcoming Sin, 204." Used for the 2nd and later
    quotations from the same work within one export, per Chicago's shortened-note convention. ---- */
 function shortTitle(t){
-  let s=String(t||'').split(':')[0].trim();
+  // up to the first colon, or the end of the first sentence of a long early title
+  let s=String(t||'').split(':')[0].replace(/([A-Za-z]{4})[.;]\s+[A-Z].*$/,'$1').trim();
   const w=s.split(/\s+/);
   if(w.length>4){
     const st=/^(the|a|an)$/i.test(w[0])?1:0;let k=w.slice(st,st+4);
     // never end a short title on a function word: "Discourse of Delight", not "Discourse of Delight in"
-    while(k.length>1&&/^(of|in|on|and|the|a|an|to|for|with|by|from|or)$/i.test(k[k.length-1]))k.pop();
+    while(k.length>1&&/^(of|in|on|and|the|a|an|to|for|with|by|from|or)[,;]?$/i.test(k[k.length-1]))k.pop();
     s=k.join(' ');
   }
-  return s;
+  return s.replace(/[,;.]+$/,'');
 }
 function shortCiteObj(n){
   const w=W(n.work_id);
@@ -1826,6 +1838,53 @@ async function ensurePerson(name,split){
   return data.id;
 }
 
+/* ---- a work's own citation: every form, any style, with copy buttons (v2.20) ----
+   Shown in the work dialog (from the fields as they stand, saved or not) and from Cite on the Works list.
+   The unsaved work is cited as id '__draft', which W() and contribs() know about. */
+let DRAFT=null,WC={style:'',src:'draft',forms:[]},wcTimer=0;
+function draftWork(){
+  const te=$('mw-title'),P=(arr)=>arr.filter(n=>!isNotAName(n)).map(n=>findPerson(n,MW._splits[n])||{id:'new:'+n,...composeName(MW._splits[n]||splitName(n))});
+  return{w:{...MW,id:'__draft',title:String(te?te.value:MW.title||'').trim(),pub:MW.pub||{}},
+    author:P(MW._authors),editor:P(MW._editors),translator:P(MW._translators)};
+}
+function styleOptions(cur){
+  const o=(v,l)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`;
+  return`<optgroup label="Official styles">${Object.entries(CSL_STYLES).map(([k,v])=>o(k,v.label)).join('')}</optgroup>
+    <optgroup label="NOB built-in">${o('chicago','Chicago / Turabian (NOB’s own version)')}${o('mla','MLA')}</optgroup>
+    ${(DB.settings.custom_styles||[]).map(c=>o(c.id,c.name)).join('')}`;
+}
+// [{label, html, text}] for one work in one style
+function workForms(w,style){
+  const def=CSL_STYLES[style],n={work_id:w.id,locators:[]},c=form=>citeWork(w,{style,form,locators:[]});
+  if(def&&!def.note)return[{label:'In-text',...c('note')},{label:'Reference list',...c('bib')}];
+  if(style==='mla')return[{label:'In-text',...c('intext')},{label:'Works cited',...c('bib')}];
+  let later;try{later=def&&CSL_ENG[style]?cslCiteRun(style,[n,n])[1]:shortCiteObj(n)}catch(e){later=shortCiteObj(n)}
+  return[{label:'Footnote',...c('note')},{label:'Later footnotes',...later},{label:'Bibliography',...c('bib')}];
+}
+function citePanel(src){WC.src=src;
+  return`<div id="wc-panel"><div class="wc-head"><label for="wc-style">Citation</label><select id="wc-style" onchange="WC.style=this.value;renderCitePanel()" title="See this work in another style. This doesn’t change your setting.">${styleOptions(wcStyle())}</select></div><div id="wc-body"></div></div>`}
+const wcStyle=()=>{const s=WC.style||DB.settings.citation_style||'chicago';return CSL_STYLES[s]||s==='mla'||(DB.settings.custom_styles||[]).some(c=>c.id===s)?s:'chicago'};
+function renderCitePanel(){
+  clearTimeout(wcTimer);const el=$('wc-body');if(!el)return;
+  const st=wcStyle();
+  if(WC.src==='draft'){if(!MW)return;DRAFT=draftWork()}
+  const w=WC.src==='draft'?DRAFT.w:W(WC.src);
+  if(!w||!w.title){WC.forms=[];el.innerHTML='<div class="small muted">The citation appears here once the work has a title.</div>';return}
+  if(isCslStyle(st)&&!CSL_ENG[st]&&!CSL_FAIL[st]){el.innerHTML='<div class="small muted">Loading the style…</div>';cslReady(st).then(()=>renderCitePanel());return}
+  WC.forms=workForms(w,st);
+  el.innerHTML=WC.forms.map((f,i)=>`<div class="wc-row"><span class="wc-l">${f.label}</span><span class="wc-t">${f.html}</span><button type="button" class="btn sm sec" onclick="copyForm(${i},this)" aria-label="Copy: ${f.label}">Copy</button></div>`).join('')
+    +(isCslStyle(st)&&!CSL_ENG[st]?'<div class="small muted">That style couldn’t load, so this is NOB’s built-in Chicago.</div>':'')
+    +(w.source_status==='surrogate'?'<div class="small muted">⚠️ Surrogate source: cite the original.</div>':'');
+}
+// after a field changes: wait a moment, so nothing moves under a click that is already on its way
+function citePanelSoon(){if($('wc-body')){clearTimeout(wcTimer);wcTimer=setTimeout(renderCitePanel,350)}}
+async function copyForm(i,b){const f=WC.forms[i];if(!f)return;await copyRich(f.html,f.text);b.textContent='Copied ✓';setTimeout(()=>{b.textContent='Copy'},1500)}
+function openCiteModal(wid){
+  const w=W(wid);if(!w)return;MODAL_SNAP=null;MW=null;
+  $('modal').innerHTML=`<h3>${esc(w.title)}</h3>${citePanel(wid)}
+    <div class="row" style="margin-top:14px"><button class="btn" onclick="closeModal()">Close</button><button class="btn sec" onclick="openWorkModal('${wid}')">Edit work</button></div>`;
+  $('modal-bg').classList.remove('hidden');renderCitePanel();
+}
 let MW=null; // work being edited in modal
 function openWorkModal(wid){
   syncPanes&&CUR&&syncPanes();
@@ -1930,6 +1989,7 @@ function renderWorkModal(){
   <button class="btn sm sec" onclick="lookupOnline()" title="Search Crossref, Open Library and Google Books using the title and author below">🔎 Look up online</button>
   <button class="btn sm sec" onclick="fetchUrlMeta()">🔗 From URL</button></div>
   <div id="cp-sugg">${lookupHtml()}</div>
+  ${citePanel('draft')}
   <label>Title</label><input id="mw-title" style="width:100%" value="${esc(MW.title)}" onchange="MW.title=this.value">
   ${roleRow('author',MW._authors)}${roleRow('editor',MW._editors)}${roleRow('translator',MW._translators)}
   ${newPeople.length&&HAS_NAME_COLS?`<div class="newppl"><div class="small muted" style="margin-bottom:4px">New ${newPeople.length===1?'person':'people'} — check the name parts; they drive how citations invert and sort the name.</div>
@@ -1950,7 +2010,7 @@ function renderWorkModal(){
     <button class="btn sec" onclick="closeModal()">Cancel</button>
     ${MW.id?'<button class="btn danger" onclick="deleteWork()">Delete</button>':''}
   </div>`;
-  $('modal-bg').classList.remove('hidden');
+  $('modal-bg').classList.remove('hidden');renderCitePanel();
   ['author','editor','translator'].forEach(role=>{
     const el=$('role-in-'+role);if(!el)return;
     makeAutocomplete(el,()=>DB.people.map(p=>p.name),{onEnter:v=>{addRole(role,v)},onPick:v=>{addRole(role,v)}});
@@ -4200,6 +4260,7 @@ function renderWorks(){
       ${(w.urls||[]).map(u=>` <a class="small" href="${esc(u)}" target="_blank" onclick="event.stopPropagation()">link</a>`).join('')}</div>
       ${w.source_status!=='published'?'<span class="badge">'+esc(w.source_status)+'</span>':''}
       ${w.review_flag?'<span class="badge gray" title="'+esc(w.review_flag)+'">review</span>':''}
+      <button class="btn sm sec" title="See and copy this work's citation" onclick="event.stopPropagation();openCiteModal('${w.id}')">Cite</button>
       <span class="chip" title="Show these notes in the library" onclick="event.stopPropagation();gotoWorkNotes('${w.id}')">${n} notes →</span></div>`;
   }).join('');
 }
@@ -4594,7 +4655,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.19</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.20</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

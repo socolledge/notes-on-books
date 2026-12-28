@@ -578,3 +578,11 @@ session-info tools for full history).
 
 - `#find-help` is a native `<dialog>` (own layer above the work dialog, so nothing typed is lost; Esc closes only the help). `openFindHelp(section)` opens it at `fh-pq` (ProQuest, default) or `fh-th` (dissertations).
 - `LOOK.help` adds a "Show me how" link to a message. The pictures are drawn in HTML, not screenshots: update them if ProQuest changes its page.
+
+## v2.20 - a work's citation in the work dialog and on the Works list
+
+- `citePanel(src)` + `renderCitePanel()`: src is 'draft' (work dialog, fields as they stand) or a work id (`openCiteModal`, the Cite button on each Works row). `workForms(w,style)` lists the forms: footnote / later footnotes / bibliography, or in-text / reference list (MLA: works cited).
+- An unsaved work is cited as id `__draft`: `W()` and `contribs()` return `DRAFT` for it. Never save that id.
+- The panel's style menu is a preview (`WC.style`, kept until reload); it does not change `DB.settings.citation_style`.
+- Field changes refresh the panel after 350 ms, so the layout doesn't move under a click.
+- `shortTitle` stops at the end of a first sentence, never ends on a comma, and drops a trailing "or,".
