@@ -268,6 +268,27 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 #modal-bg{position:fixed;inset:0;background:rgba(40,32,22,.45);z-index:75;display:flex;align-items:flex-start;justify-content:center;padding:30px 14px;overflow-y:auto}
 #modal{background:var(--panel);border-radius:14px;max-width:640px;width:100%;padding:20px;max-height:none}
 #modal h3{margin:0 0 10px}
+/* ---------- help for the Find it box ---------- */
+#find-help{border:none;border-radius:14px;padding:0;width:min(680px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 40px);background:var(--panel);color:var(--ink);box-shadow:0 20px 60px rgba(40,32,22,.35)}
+#find-help::backdrop{background:rgba(40,32,22,.45)}
+#find-help .fh-top{position:sticky;top:0;z-index:1;background:var(--panel);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line)}
+#find-help .fh-top h3{margin:0}
+#find-help .fh-body{padding:4px 20px 20px;line-height:1.5}
+#find-help details{border-bottom:1px solid var(--line);padding:12px 0}
+#find-help details:last-child{border-bottom:none}
+#find-help summary{cursor:pointer;font-weight:600}
+#find-help p{margin:10px 0 0}
+.fh-step{display:grid;grid-template-columns:26px 1fr;gap:4px 10px;margin-top:16px}
+.fh-n{width:24px;height:24px;border-radius:50%;background:var(--badge);color:#fff;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.fh-pic{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:#fff;font-size:12.5px;margin-top:4px;overflow:hidden;line-height:1.45}
+.fh-pic .t{font-family:Georgia,serif;font-size:16px;color:#444;margin:4px 0 6px}
+.fh-pic .bar{background:#167c80;color:#fff;font-weight:700;margin:-12px -14px 10px;padding:6px 14px}
+.fh-pic .b{display:inline-block;border:1px solid #bbb;border-radius:5px;padding:4px 10px;margin-right:6px;background:#f6f4f6;color:#333}
+.fh-pic .b.p{background:#167c80;color:#fff;border-color:#167c80}
+.fh-mark{outline:3px solid var(--badge);outline-offset:3px;border-radius:4px}
+.fh-pic .line{display:block;margin:8px 3px 12px;background:#fdf3e6}
+.fh-pic .sel{border:1px solid #999;border-radius:4px;padding:5px 9px;display:flex;justify-content:space-between;max-width:300px}
+.fh-pic pre{white-space:pre-wrap;font-size:11.5px;border:1px solid #ddd;margin:12px 0;padding:8px;color:#555;font-family:inherit}
 /* ---------- toast ---------- */
 #toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;font-size:13.5px;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 /* ---------- settings ---------- */
@@ -366,6 +387,32 @@ table.tags td{border-bottom:1px solid var(--line);padding:6px 8px;font-size:13.5
 </div>
 
 <div id="modal-bg" class="hidden" onclick="if(event.target===this)backdropClose()"><div id="modal"></div></div>
+<dialog id="find-help" aria-labelledby="fh-h" onclick="if(event.target===this)this.close()" onkeydown="event.stopPropagation()">
+<div class="fh-top"><h3 id="fh-h">Adding a work from a citation or link</h3><button class="btn sm sec" onclick="$('find-help').close()">Close</button></div>
+<div class="fh-body">
+<details id="fh-pq" open><summary>ProQuest and EEBO (library login)</summary>
+<p>NOB can’t open ProQuest pages, because they need your library login. Copy the citation across instead.</p>
+<div class="fh-step"><span class="fh-n">1</span><div>On the book’s ProQuest page, click <b>Cite</b>.</div>
+<div class="fh-pic" role="img" aria-label="The top of a ProQuest page, with the Cite button marked"><div class="t">Conscience with the power and cases thereof…</div><div style="margin:10px 0 4px"><span class="b p">Download PDF</span><span class="b fh-mark">❞ Cite</span><span class="b">Copy URL</span></div></div></div>
+<div class="fh-step"><span class="fh-n">2</span><div>Choose <b>BibTeX</b> from the list, then click <b>Copy</b>. It has the most detail; Chicago, for example, leaves out the place.</div>
+<div class="fh-pic" role="img" aria-label="ProQuest’s Cite window, with BibTeX chosen and the Copy button marked"><b style="font-size:15px">Cite</b><div class="sel fh-mark" style="margin:10px 3px 0"><span>BibTeX</span><span>⌄</span></div><pre>@book{ author={Ames,William, 1576-1633.}, year={1643}, title={Conscience with the power and cases thereof…</pre><span class="b p fh-mark" style="margin-left:3px">Copy</span></div></div>
+<div class="fh-step"><span class="fh-n">3</span><div>In NOB, paste it into the <b>Find it</b> box and press <b>Parse</b>. The author, title, place, year and link fill in.</div></div>
+<div class="fh-step"><span class="fh-n">4</span><div><b>Optional: add the printer’s details.</b> Back on the ProQuest page, copy the line that starts with the page numbers, under the author’s name. Paste it over the BibTeX in the same box and press <b>Parse</b> again. It fills in Original imprint and keeps everything else.</div>
+<div class="fh-pic" role="img" aria-label="The details under the title on a ProQuest page, with the page numbers and printer line marked"><div class="t">Conscience with the power and cases thereof…</div>Bibliographic name/number: Wing (2nd ed., 1994) / A2995A.<br><span style="color:#167c80">Ames, William, 1576-1633.</span><span class="line fh-mark">[4], 35, [5], 56, 47-94, 93-99, [1], 136, 135-293, [1] p. :. London: printed by Edw Griffin, for John Rothwell; and are to be sold at his shop at the sign of the Sun in Pauls Church-yard, 1643.</span></div></div>
+<div class="fh-step"><span class="fh-n">5</span><div>Check the fields, then press <b>Save work</b>.</div></div>
+</details>
+<details id="fh-th"><summary>ProQuest dissertations</summary>
+<p>Follow steps 1 to 3 in the section above. ProQuest’s BibTeX leaves out the university, so also copy the line under the title, paste it into the same box and press <b>Parse</b> again.</p>
+<div class="fh-pic" role="img" aria-label="The line under a dissertation’s title on ProQuest, marked"><div class="t">“Formerly approved and applauded”…</div><span class="line fh-mark">Walton, Brad. Wycliffe College (Canada) ProQuest Dissertations &amp; Theses, 1999. NQ37326.</span></div>
+<p>NOB assumes a PhD. Change the degree if it was something else.</p></details>
+<details><summary>EEBO-TCP texts on the Michigan site</summary>
+<p>Paste the page’s link, or its “Cite this Item” text with the link, and press <b>Parse</b>. NOB looks up the author, title, printer and year, so there is nothing else to copy.</p></details>
+<details><summary>Articles and modern books</summary>
+<p><b>Article with a DOI:</b> paste the DOI or its link and press <b>Parse</b>.</p>
+<p><b>A citation from a footnote or bibliography:</b> paste it and press <b>Parse</b>, then check how it was split up.</p>
+<p><b>Only a title:</b> type it, add the author if you know it, and press <b>Look up online</b>. Pick the right match from the list.</p>
+<p><b>A web page:</b> paste the link and press <b>From URL</b>.</p></details>
+</div></dialog>
 <div id="toast" class="hidden"></div>
 
 <script>
@@ -1875,7 +1922,8 @@ function renderWorkModal(){
   $('modal').innerHTML=`
   <h3>${MW.id?'Edit work':'New work'}</h3>
   <div class="row" style="gap:5px;margin-bottom:6px">${typeSeg}</div>
-  <label>Find it — paste a full citation, a title, a DOI, BibTeX (ProQuest: Cite → BibTeX), or an EEBO-TCP (Michigan) link</label>
+  <div class="row" style="justify-content:space-between;flex-wrap:nowrap;margin:8px 0 3px"><label for="cp-in" style="margin:0">Find it — paste a citation, title, DOI, BibTeX or EEBO-TCP link</label>
+  <button type="button" class="btn sm sec" style="flex:none" onclick="openFindHelp()" title="Step-by-step instructions, including ProQuest">? Help</button></div>
   <div class="row"><input id="cp-in" style="flex:1" placeholder='e.g. Fulcher, "Puritans and the Passions," Journal of the History of the Behavioral Sciences 9:123-39'
      onkeydown="if(event.key==='Enter'){event.preventDefault();parseCitation()}">
   <button class="btn sm sec" onclick="parseCitation()" title="Split a pasted citation into the fields below, and look for matches online">Parse</button>
@@ -2035,7 +2083,7 @@ function lookItemLine(d){
 }
 function lookupHtml(){
   if(!LOOK)return'';
-  if(LOOK.msg&&!LOOK.items.length&&!LOOK.editions)return`<div class="sugg" style="cursor:default">${esc(LOOK.msg)}</div>`;
+  if(LOOK.msg&&!LOOK.items.length&&!LOOK.editions)return`<div class="sugg" style="cursor:default">${esc(LOOK.msg)}${LOOK.help?` <a href="#" onclick="event.preventDefault();openFindHelp('${LOOK.help}')">Show me how</a>`:''}</div>`;
   if(LOOK.editions){
     const parent=LOOK.items[LOOK.editionsOf];
     return `<div class="looktop"><button class="btn sm gho" onclick="LOOK.editions=null;renderLook()">‹ Back to results</button>
@@ -2047,6 +2095,10 @@ function lookupHtml(){
       <span style="flex:1"></span><button class="btn sm gho" onclick="LOOK=null;renderLook()">Close</button></div>
     <div class="lookscroll">${LOOK.items.map((d,i)=>`<div class="sugg" onclick="applyLook(${i})">${lookItemLine(d)}
       ${d.olKey&&d.editionCount>1?`<div style="margin-top:5px"><button class="btn sm sec" onclick="event.stopPropagation();loadEditions(${i})">Choose edition (${d.editionCount}) ›</button></div>`:''}</div>`).join('')}</div>`;
+}
+function openFindHelp(sec){
+  const d=$('find-help');d.querySelectorAll('details').forEach(x=>x.open=x.id===(sec||'fh-pq'));
+  closeAllAC();if(!d.open)d.showModal();d.scrollTop=0;if(sec)$(sec).scrollIntoView({block:'nearest'});
 }
 function renderLook(){const el=$('cp-sugg');if(el)el.innerHTML=lookupHtml()}
 function setPeople(role,people){
@@ -2332,7 +2384,7 @@ function applyBibtex(raw){
   if(miss.length)msg+=' It gives no '+miss.join(' or ')+'.';
   if(pq&&early&&!P.imprint)msg+=' To add the printer\u2019s statement too, copy the line under the title on the ProQuest page (\u201c\u2026p. London: printed by\u2026\u201d), paste it here and press Parse.';
   if(pq&&P.type==='thesis'&&!P.institution)msg+=' Copy the line under the title on the ProQuest page (author, university, year), paste it here and press Parse to add it.';
-  LOOK={items:[],msg};return true;
+  LOOK={items:[],msg,help:pq&&P.type==='thesis'&&!P.institution?'fh-th':pq&&early&&!P.imprint?'fh-pq':''};return true;
 }
 // fills what is missing; an existing title or author is left alone
 function applyProquestHead(h,quiet){
@@ -2349,7 +2401,7 @@ function parseStructured(raw){
   if(isBibtex(raw)){if(!applyBibtex(raw))return false}
   else if(isProquestUrl(raw)){
     addProquestUrl(raw.trim());
-    LOOK={items:[],msg:'ProQuest pages need your library login, so NOB can\u2019t read this link. On the ProQuest page, click Cite, choose BibTeX, press Copy, then paste it here and press Parse.'};
+    LOOK={items:[],msg:'ProQuest pages need your library login, so NOB can\u2019t read this link. On the ProQuest page, click Cite, choose BibTeX, press Copy, then paste it here and press Parse.',help:'fh-pq'};
   }else{const h=/ProQuest Dissertations|Bibliographic name\/number|\bp\.\s*[:;]?\.?\s*\[?[A-Z][^:]{1,40}:/.test(raw)&&!/^\s*["\u201c]/.test(raw)&&readProquestHead(raw);if(!h)return false;applyProquestHead(h)}
   renderWorkModal();if($('cp-in'))$('cp-in').value=raw;return true;
 }
@@ -4542,7 +4594,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.18</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.19</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

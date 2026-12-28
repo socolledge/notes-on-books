@@ -573,3 +573,8 @@ session-info tools for full history).
 - Early books (to 1700): `tcpTitle` plus `dropByline` trim "Written by the godly and learned ..." from the title. ProQuest's `pages` for books is the collation, so it is ignored. Capitals-only titles and names are put in ordinary capitals (`unshout`).
 - `@incollection` fills the book and its editors, and names the chapter for the note's cited part title.
 - On narrow screens (iPad upright) the details panel used to cover the work dialog; the dialog is now above it (z-index 75; suggestion lists 80).
+
+## v2.19 - help for the Find it box
+
+- `#find-help` is a native `<dialog>` (own layer above the work dialog, so nothing typed is lost; Esc closes only the help). `openFindHelp(section)` opens it at `fh-pq` (ProQuest, default) or `fh-th` (dissertations).
+- `LOOK.help` adds a "Show me how" link to a message. The pictures are drawn in HTML, not screenshots: update them if ProQuest changes its page.
