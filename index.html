@@ -117,6 +117,8 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 .ph-nav select{flex:1;min-width:0;padding:4px 8px;font-size:13px}
 .ph-nav .tbtn{font-size:18px;line-height:1;min-width:38px}
 .ph-pane:focus{outline:none}
+.ph-old{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;white-space:nowrap;margin:0;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400;color:var(--muted)}
+.ph-old input{width:auto;margin:0}
 .ph-msg{font-size:12.5px;color:var(--muted);flex:1;min-width:140px}
 .ph-view{flex:1;min-height:0;overflow:auto;background:#efeae1;border-radius:0 0 12px 12px;-webkit-overflow-scrolling:touch}
 .ph-stage{position:relative;width:100%;margin:0 auto;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -3437,7 +3439,79 @@ function phScript(u,name){return window[name]?Promise.resolve():new Promise((ok,
 const PhotoText=(()=>{
 let THR=135,W=null;const TX=18,SOFT=[0,1];   // TX: letter height, in pixels, given to the reader
 async function getWorker(){if(W)return W;await phScript(PH_LIB.tess,'Tesseract');W=await Tesseract.createWorker('eng',1,{langPath:PH_LIB.data});await W.setParameters({preserve_interword_spaces:'0'});return W}
-async function stop(){const w=W;W=null;if(w)await w.terminate()}
+/* ---- early print, about 1500-1800 (v2.21) ----
+   The long s, joined letters and worn type defeat a reader trained on modern books. Each line is read by three
+   models: one trained on historical print (UB Mannheim's frak2021, CC0), Middle English, and modern English. They err in
+   different places, so their readings are lined up letter by letter and, where they differ, settled with a
+   list of spellings counted from about 100 EEBO-TCP texts. Period spelling is kept; only ſ becomes s. */
+const EARLY={dir:'early/',W:null,lex:null};
+async function earlyWorkers(){if(EARLY.W)return EARLY.W;await phScript(PH_LIB.tess,'Tesseract');
+  const jd='https://cdn.jsdelivr.net/npm/@tesseract.js-data/',dir=new URL(EARLY.dir,location.href).href.replace(/\/$/,'');
+  const ws=await Promise.all([['frak2021_0.905',dir,false],['enm',jd+'enm/4.0.0_best_int',true],['eng',PH_LIB.data,true]].map(async([l,p,z])=>{const w=await Tesseract.createWorker(l,1,{langPath:p,gzip:z});await w.setParameters({tessedit_pageseg_mode:'7',preserve_interword_spaces:'0'});return w}));
+  return EARLY.W=ws}
+async function earlyLex(){if(EARLY.lex)return EARLY.lex;const r=await fetch(EARLY.dir+'words.txt');if(!r.ok)throw new Error('word list '+r.status);
+  const p=new Map(),by=[];for(const s of (await r.text()).split('\n')){const w=s.slice(0,-1);if(!w)continue;let m=0;for(const c of w)m|=1<<(c.charCodeAt(0)-97);const e={w,m,p:Math.log(4.5*4**+s.slice(-1)/6.7e6)};p.set(w,e);(by[w.length]??=[]).push(e)}
+  return EARLY.lex={p,by}}
+const LIG={'ſ':'s','ﬅ':'st','ﬆ':'st','ﬁ':'fi','ﬂ':'fl','ﬀ':'ff','ﬃ':'ffi','ﬄ':'ffl','ß':'ss','⸗':'-','=':'-','¬':'-','—':'-','–':'-','‐':'-','ꝛ':'r','“':'"','”':'"','„':'"','’':"'",'‘':"'",'|':'I'};
+// one model's line as letters, each with its place on the line
+function earlyChars(r,K){const o=[];for(const b of r.data.blocks||[])for(const p of b.paragraphs)for(const q of p.lines)for(const k of q.words){if(o.length)o.push({c:' ',x0:o[o.length-1].x1,x1:k.bbox.x0/K});
+    for(const y of k.symbols)for(const c0 of y.text.normalize('NFD').replace(/\p{M}/gu,''))for(const c of LIG[c0]||c0)o.push({c,x0:y.bbox.x0/K,x1:y.bbox.x1/K,s:y.text})}return o}
+const LOOK2=new Set('ce ec ea ae eo oe rt tr ti it il li tl lt fs sf nu un hb bh hk kh mn nm lf fl ls sl ao oa vy yv dl ld rn nr iu ui rx xr gy yg ft tf st ts ct hn nh cr rc ei ie ut tu mw wm ku'.match(/../g));
+const subCost=(a,b,m)=>a===b?0:(a==='s'&&b==='f')?(m===2?.08:.35):(a==='s'&&b==='l')||(a==='u'&&b==='v'&&m)?.3:LOOK2.has(a+b)?.55:1.1;    // a = the true letter, b = what model m read
+function wordCost(w,s,m,cap){const n=s.length;let p=new Float32Array(n+1);for(let j=1;j<=n;j++)p[j]=j;for(let i=1;i<=w.length;i++){const q=new Float32Array(n+1);q[0]=i;let lo=q[0];for(let j=1;j<=n;j++){q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+subCost(w[i-1],s[j-1],m));if(q[j]<lo)lo=q[j]}if(lo>cap)return lo;p=q}return p[n]}
+// where each gap between the letters of `a` falls in `b`
+function earlyAlign(a,b){const n=a.length,k=b.length,D=Array.from({length:n+1},()=>new Float32Array(k+1));const gap=c=>/[a-z0-9]/i.test(c)?1:.45,L=s=>s.map(x=>x.c.toLowerCase());a=L(a);b=L(b);
+  for(let i=1;i<=n;i++)D[i][0]=D[i-1][0]+gap(a[i-1]);for(let j=1;j<=k;j++)D[0][j]=D[0][j-1]+gap(b[j-1]);const sb=(x,y)=>{if(x===y)return 0;const u=/[a-z0-9]/.test(x),v=/[a-z0-9]/.test(y);return u!==v?1.6:u?Math.min(subCost(x,y,2),subCost(y,x,2)):.5};
+  for(let i=1;i<=n;i++)for(let j=1;j<=k;j++)D[i][j]=Math.min(D[i-1][j-1]+sb(a[i-1],b[j-1]),D[i-1][j]+gap(a[i-1]),D[i][j-1]+gap(b[j-1]));
+  const at=new Int32Array(n+1);let i=n,j=k;at[n]=k;while(i>0){if(j>0&&Math.abs(D[i][j]-(D[i-1][j-1]+sb(a[i-1],b[j-1])))<1e-4){i--;j--;at[i]=j}else if(Math.abs(D[i][j]-(D[i-1][j]+gap(a[i-1])))<1e-4){i--;at[i]=j}else j--}
+  at[0]=0;return at}
+const E_A=3.2,E_B=1.5,oov=s=>-15.5-.9*s.length-(s.length<3?4:0),MW3=[1,1,.85],EDGE=[1.7,.7,.6];   // EDGE: whose word spacing to believe
+// the best word for one stretch of the line, given what each model read there
+function bestWord(lx,S,memo){const key=S.join('|');if(memo.has(key))return memo.get(key);const low=S.map(s=>s.toLowerCase());let best=null;
+  const cost=w=>{let c=0;for(let m=0;m<3;m++)c+=MW3[m]*wordCost(w,low[m],m,99);return c},put=(w,p,ex)=>{const v=p-E_A*(ex??cost(w));if(!best||v>best.v)best={w,v,p,known:lx.p.has(w)}};
+  if(low.filter(s=>/\d/.test(s)&&/^[\dilo]+$/.test(s)).length>=2||/^\d+$/.test(low[0])){const n=low.map(s=>s.replace(/[il]/g,'1').replace(/o/g,'0')),w=n.find((s,i)=>n.indexOf(s)!==i)||n[0];best={w,v:-12,p:-12,num:true};memo.set(key,best);return best}
+  for(const s of new Set(low)){if(!s)continue;const e=lx.p.get(s);put(s,e?e.p:oov(s))}
+  const same=low[0]===low[1]&&lx.p.has(low[0])&&(low[2]===low[0]||wordCost(low[0],low[2],2,9)<.6);
+  if(!same){const mask=low.map(s=>{let m=0;for(const c of s){const q=c.charCodeAt(0)-97;if(q>=0&&q<26)m|=1<<q}return m}),bits=v=>{let n=0;while(v){v&=v-1;n++}return n},lens=low.map(s=>s.length),a=Math.max(1,Math.min(...lens)-1),b=Math.max(...lens)+2;
+    for(let l=a;l<=b;l++)for(const e of lx.by[l]||[]){if(e.p<=best.v)continue;if(Math.min(bits(e.m^mask[0]),bits(e.m^mask[1]))>5)continue;let c=0;const lim=(e.p-best.v)/E_A;for(let m=0;m<3&&c<lim;m++)c+=MW3[m]*wordCost(e.w,low[m],m,(lim-c)/MW3[m]);if(c<lim)put(e.w,e.p,c)}}
+  memo.set(key,best);return best}
+function earlyDecode(lx,R,memo){const A=R[0],n=A.length;if(!n)return[];const at=[null,earlyAlign(A,R[1]),earlyAlign(A,R[2])],isL=c=>/[a-z0-9]/i.test(c),txt=(m,i,j)=>{const r=m?R[m].slice(at[m][i],at[m][j]):A.slice(i,j);return r.map(x=>x.c).join('')};
+  // possible word edges: wherever any model has a space or a stop
+  const brk=[new Set(),new Set(),new Set()];A.forEach((x,i)=>{if(!isL(x.c)){brk[0].add(i);brk[0].add(i+1)}});brk[0].add(0);brk[0].add(n);
+  const dl=(a,b)=>/\d/.test(a)&&/[a-hj-np-z]/i.test(b)||/\d/.test(b)&&/[a-hj-np-z]/i.test(a);for(let i=1;i<n;i++)if(dl(A[i-1].c,A[i].c))brk[0].add(i);
+  for(const m of [1,2])for(let i=0;i<=n;i++){const j=at[m][i];if(j===0||j>=R[m].length||!isL(R[m][j].c)||!isL(R[m][j-1].c))brk[m].add(i)}
+  const E=[...new Set([...brk[0],...brk[1],...brk[2]])].sort((a,b)=>a-b),miss=i=>EDGE.reduce((s,w,m)=>s+(brk[m].has(i)?0:w*E_B),0);
+  const N=E.length,V=Array(N).fill(-1e9),B=Array(N);V[0]=0;const clean=s=>s.replace(/[^a-z0-9]/gi,'');
+  for(let a=0;a<N;a++){if(V[a]<-1e8)continue;let pen=0;for(let b=a+1;b<N&&b<=a+5&&E[b]-E[a]<26;b++){const i=E[a],j=E[b];if(b>a+1){const z=E[b-1];pen+=EDGE.reduce((s,w,m)=>s+(brk[m].has(z)?w*E_B:0),0)}
+      const S=[0,1,2].map(m=>clean(txt(m,i,j)));const go=(v,w)=>{if(v>V[b]){V[b]=v;B[b]={a,w,i,j}}};
+      if(S.filter(s=>!s).length>=2){if(b===a+1)go(V[a]-.2,[]);continue}
+      const edge=(E[b]===n?0:miss(E[b]));const w=bestWord(lx,S,memo);go(V[a]+w.v-pen-edge,[{...w,i,j}]);
+      // run together in every reading: "faithand"
+      if(b===a+1&&!w.num&&!w.known&&j-i>4)for(let z=i+1;z<j;z++){const L=[0,1,2].map(m=>clean(txt(m,i,z))),Q=[0,1,2].map(m=>clean(txt(m,z,j)));if(L.some(s=>!s)||Q.some(s=>!s))continue;const l=lx.p.get(L[0].toLowerCase()),q=lx.p.get(Q[0].toLowerCase());if(!l||!q)continue;const u=bestWord(lx,L,memo),t=bestWord(lx,Q,memo);go(V[a]+u.v+t.v-miss(z)-edge,[{...u,i,j:z},{...t,i:z,j}])}}}
+  const out=[];for(let b=N-1;b>0;){const q=B[b];if(!q){b--;continue}out.unshift(...q.w);b=q.a}
+  // capitals and stops come from the readings themselves, by vote
+  return out.map((w,x)=>{const S=[0,1,2].map(m=>clean(txt(m,w.i,w.j))),caps=S.filter(s=>/^[A-Z]/.test(s)).length,all=S.filter(s=>s.length>1&&s===s.toUpperCase()&&/[A-Z]/.test(s)).length;let t=w.w;if(t==='i')t='I';else if(all>1)t=t.toUpperCase();else if(caps>1)t=t[0].toUpperCase()+t.slice(1);
+    const nx=out[x+1],tail=[0,1,2].map(m=>{let a=w.i,s=txt(m,a,nx?nx.i:n).replace(/^[^a-z0-9]*[a-z0-9]+/i,'');const g=s.match(/[^a-z0-9]*$/i)[0];return g.replace(/[^,.;:?!)\-]/g,'').slice(0,2)});const v=tail[1]&&tail[1]===tail[2]?tail[1]:tail[0];   // the historical model is the best at stops, unless the other two agree against it
+    const pre=[0,1,2].filter(m=>/\($/.test(txt(m,Math.max(0,w.i-3),w.i).trim())||/^\W*\(/.test(txt(m,w.i,w.j))).length>1?'(':'';
+    const sy=A.slice(w.i,w.j).filter(y=>y.s);return{t:pre+t+v,S,known:w.known,bare:w.w,tail,p:w.p,v:w.v,conf:w.num?80:w.known?Math.max(40,95+3*Math.min(0,w.v-w.p+3)):45,x0:sy.length?sy[0].x0:A[w.i].x0,x1:sy.length?sy[sy.length-1].x1:A[w.j-1].x1,sy:sy.map(y=>({t:y.c,x0:y.x0,x1:y.x1}))}})}
+async function readEarly(P,owner,tick){const {lines,xh}=P,[ws,lx]=await Promise.all([earlyWorkers(),earlyLex()]).catch(e=>{console.error(e);throw Object.assign(new Error('early reader not loaded'),{off:true})}),memo=new Map();
+  // a tail that touches a tall letter on the next line makes one blob: share it out between the two lines
+  P.shared=new Set();for(const c of P.all){if(c.h<1.9*xh||c.w>9*xh)continue;const on=lines.filter(l=>{const b=l.base(c.cx);return Math.min(b,c.y1)-Math.max(b-xh,c.y0)>.45*xh});if(on.length===2)P.shared.add(c.id)}
+  let at=0;for(const l of lines){if(tick)tick(++at,lines.length);l.sup=[];l.quo=[];l.num=[];l.supg=[];
+    const s=l.s=strip(P,l,owner,new Set(),l.x0-.6*xh,Math.min(l.x1+.7*xh,P.rm?P.rm(l)+.1*xh:1e9)),K=TX/Math.max(.7*xh,Math.min(1.1*xh,l.xh)),c=toCanvas({...s,o:s.so},K);
+    const R=(await Promise.all(ws.map(w=>w.recognize(c,{},{blocks:true})))).map(r=>earlyChars(r,K));if(!R[0].some(x=>/\d/.test(x.c)))for(const m of [1,2])R[m]=R[m].filter(x=>!/\d/.test(x.c));   // the modern models read an old ? as 2 or 7
+    l.raw=R.map(r=>r.map(x=>x.c).join(''));
+    const inv=x=>{let lo=0,hi=s.map.length-1;while(lo<hi){const m=(lo+hi)>>1;if(s.map[m]<x)lo=m+1;else hi=m}return lo+s.pad};l.inv=inv;l.words=earlyDecode(lx,R,memo);
+    l.words.forEach(k=>{const good=k.sy.filter(y=>!/[vwxyzVWXYZAMKk.,;:!?'"\-()s]/.test(y.t));const segs=[];for(const y of good){const q=segs[segs.length-1];if(q&&y.x0-q[1]<4)q[1]=y.x1;else segs.push([y.x0,y.x1])}k.up=good.length;k.sl=good.length?slantSegs(s,segs,l.xh):0})}
+  // a word broken at the line end; its hyphen is often lost or read as a stop. Both halves are judged as one word
+  lines.forEach((l,i)=>{const a=l.words[l.words.length-1],b=lines[i+1]?.words[0];if(!a||!b||!/^[a-z]+$/.test(b.bare)||/^[^a-z]*[A-Z]/.test(b.t))return;const hy=a.tail.filter(t=>/-/.test(t)).length;
+    const j=bestWord(lx,a.S.map((s,m)=>s+b.S[m]),memo),stop=/[^a-z]$/i.test(a.t);if(!(hy>1||(hy||stop)&&j.known&&j.v>a.v+b.v-(hy?6:0)||j.known&&j.v>a.v+b.v+4))return;
+    let n=a.bare.length;if(j.known){let q=1e9;for(let z=1;z<j.w.length;z++){let c=0;for(let m=0;m<3;m++)c+=wordCost(j.w.slice(0,z),a.S[m].toLowerCase(),m,99)+wordCost(j.w.slice(z),b.S[m].toLowerCase(),m,99);if(c<q){q=c;n=z}}
+      const cap=/^\W*[A-Z]/.test(a.t),h=j.w.slice(0,n);a.t=(a.t.match(/^\W*/)[0])+(cap?h[0].toUpperCase()+h.slice(1):h);b.t=j.w.slice(n)+(b.t.match(/[^a-z0-9]*$/i)[0]);a.conf=b.conf=85}
+    a.t=a.t.replace(/[^a-z0-9]+$/i,'')+'-'});
+  return P}
+
+async function stop(){const w=[W,...(EARLY.W||[])];W=null;EARLY.W=null;for(const x of w)if(x)await x.terminate()}
 async function loadImg(src,scale){const im=new Image();im.src=src;await im.decode();
   const c=document.createElement('canvas');c.width=im.width*scale;c.height=im.height*scale;
   const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);return c;}
@@ -3562,7 +3636,8 @@ function strip(P,l,owner,erase,xa,xb){const {f,lab,xh}=P,U=P.up,A=Math.round(2.1
   const map=[];let X=xa;while(X<xb){map.push(X);X+=1/P.st(X)}const w=map.length+2*pad,h=A+D+2*pad,o=new Uint8ClampedArray(w*h).fill(255),so=new Uint8ClampedArray(w*h).fill(255);
   for(let i=0;i<map.length;i++){const sx=map[i],b=l.base(sx),x0=sx|0,tx=sx-x0;for(let j=-A;j<D;j++){const sy=b+j,y0=sy|0,ty=sy-y0;if(y0<1||y0>=f.h-2)continue;const p=y0*f.w+x0;
       let id=0;for(const q of [p,p+1,p+f.w,p+f.w+1,p-1,p-f.w])if(lab[q]){id=lab[q];break}
-      if(id&&(erase.has(id)||(owner.has(id)&&owner.get(id)!==l)))continue;
+      if(id&&P.shared&&P.shared.has(id)){if(j<-1.85*xh||j>.6*xh)continue}
+      else if(id&&(erase.has(id)||(owner.has(id)&&owner.get(id)!==l)))continue;
       const bl=a=>(a[p]*(1-tx)+a[p+1]*tx)*(1-ty)+(a[p+f.w]*(1-tx)+a[p+f.w+1]*tx)*ty;o[(j+A+pad)*w+i+pad]=bl(f.grey);so[(j+A+pad)*w+i+pad]=bl(f.soft)}}
   return {o,so,w,h,pad,base:A+pad,map};}
 function toCanvas(s,k=1){const c=document.createElement('canvas');c.width=s.w;c.height=s.h;const d=new ImageData(s.w,s.h);for(let i=0;i<s.w*s.h;i++){d.data[4*i]=d.data[4*i+1]=d.data[4*i+2]=s.o[i];d.data[4*i+3]=255}c.getContext('2d').putImageData(d,0,0);
@@ -3584,18 +3659,19 @@ function bars(s,x0,x1,xh,lean){const t=Math.tan(lean*Math.PI/180),top=Math.round
   return out}
 // the strip with its letters pushed back upright by `deg` degrees
 function upright(s,deg){const t=Math.tan(deg*Math.PI/180),o=new Uint8ClampedArray(s.w*s.h).fill(255);for(let y=0;y<s.h;y++){const d=(s.base-y)*t;for(let x=0;x<s.w;x++){const X=x+d,i=Math.floor(X),f=X-i;if(i<0||i+1>=s.w)continue;o[y*s.w+x]=s.so[y*s.w+i]*(1-f)+s.so[y*s.w+i+1]*f}}return o}
-async function readPage(src,box,scale,tick){THR=scale>2.6?170:135;const c=await loadImg(src,scale),f=flatten(c),bx=box.map(v=>Math.round(v*scale)),PAD=box.l?0:70;
+async function readPage(src,box,scale,tick,early){THR=scale>2.6?170:135;const c=await loadImg(src,scale),f=flatten(c),bx=box.map(v=>Math.round(v*scale)),PAD=box.l?0:70;
   // whole page: blank out everything beyond the column's own edges first
   if(box.l)for(let y=0;y<f.h;y++){const a=box.l(y/scale)*scale,b=box.r(y/scale)*scale;for(let x=0;x<f.w;x++)if(x<a||x>b)f.grey[y*f.w+x]=f.soft[y*f.w+x]=255}
   const P={auto:!!box.l,c,f,...findLines(f.grey,f.w,f.h,[bx[0],Math.max(0,bx[1]-PAD),bx[2],Math.min(f.h,bx[3]+PAD)])},{xh,all}=P;
   // a hand-drawn box may slice a line: look a little beyond it, keep lines that are mostly inside
   const inside=y=>y>bx[1]&&y<bx[3],dead=new Set(),lines=P.lines=P.lines.filter(l=>{const k=l.g.filter(g=>inside(l.base(g.cx)-.5*xh)).length>=.5*l.g.length;if(!k)l.g.forEach(g=>dead.add(g.id));return k});
-  if(!lines.length)throw new Error('no lines found');const w=await getWorker();P.st=stretchMap(P);
+  if(!lines.length)throw new Error('no lines found');const w=early?null:await getWorker();P.st=stretchMap(P);
   const owner=new Map();lines.forEach(l=>l.g.forEach(g=>{const e=(l.base(g.cx)-g.y1)/xh;if(e<.3)owner.set(g.id,l)}));P.owned=new Set(owner.keys());
   for(const c of all)if(dead.has(c.id)||(!owner.has(c.id)&&(c.y1<bx[1]-xh||c.y0>bx[3]+xh)))owner.set(c.id,null);
   for(const c of all){if(owner.has(c.id))continue;let b=null,bd=1.7;const cy=(c.y0+c.y1)/2;for(const l of lines){if(c.cx<l.x0-5*xh||c.cx>l.x1+3*xh)continue;const z=(l.base(c.cx)-cy)/xh;const e=c.cx<l.x0-.6*xh?(z>.3?z-.6:9):Math.abs(z-.75);if(e<bd){bd=e;b=l}}owner.set(c.id,b)}
   // right-hand edge of the text: anything beyond it is pencil in the margin or the next page
   P.rm=null;{let n=0;for(const a of lines)for(const b of lines){if(b.v-a.v<3*xh)continue;const m=(b.x1-a.x1)/(b.v-a.v);if(Math.abs(m)>.12)continue;const c=lines.filter(l=>Math.abs(l.x1-(a.x1+m*(l.v-a.v)))<.5*xh).length;if(c>n){n=c;P.rm=l=>a.x1+m*(l.v-a.v)+.55*xh}}if(n<5||n<.55*lines.length)P.rm=null}
+  if(early)return readEarly(P,owner,tick);
   // long thin strokes (brackets, underlining down the side) are never letters
   for(const c of all)if(c.h>3.2*xh&&c.w<4*xh&&c.a<.25*c.w*c.h)owner.set(c.id,null);
   for(const l of lines){const X=l.xh;l.sup=[];l.quo=[];l.num=[];
@@ -3735,7 +3811,7 @@ function toMark(paras){return paras.map(p=>{let s='',it=false;const T=p.tok;cons
   for(let i=0;i<T.length;i++){const t=T[i];if(t.nl){s=s.trimEnd()+' ⏎ ';continue}if(t.sup!=null){s=s.replace(/ $/,'');s+='{'+t.sup+'} ';continue}
     let a=t.t;if(t.it&&!it){const m=a.match(/^[‘“(]*/)[0];s+=m+'_';a=a.slice(m.length);it=true}
     else if(!t.it&&it){s=s.replace(/([.,;:)’”?!]*) $/,'_$1 ');it=false}
-    if(t.eol&&/[A-Za-z0-9][-‐]$/.test(a)&&T[i+1]&&T[i+1].t){const nx=T[i+1].t;const stem=a.slice(0,-1).replace(/^\W+/,'');s+=(/\d-$/.test(a)||new RegExp(stem+'-'+nx.replace(/\W.*$/,''),'i').test(all))?a:a.slice(0,-1);continue}
+    if(t.eol&&/[A-Za-z0-9][-‐]$/.test(a)&&T[i+1]&&T[i+1].t){const nx=T[i+1].t;const stem=a.slice(0,-1).replace(/^\W+/,'');s+=(/\d-$/.test(a)||new RegExp(stem.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'-'+nx.replace(/\W.*$/,''),'i').test(all))?a:a.slice(0,-1);continue}
     s+=a+' ';}
   s=s.trim();if(it)s=s.replace(/([.,;:)’”?!]*)$/,'_$1');return ({h:'# ',q:'> ',f:'^'+p.no+' ',p:''})[p.type]+s}).join('\n')}
 const SUP='⁰¹²³⁴⁵⁶⁷⁸⁹',up=n=>[...n].map(c=>SUP[+c]??c).join('');
@@ -3745,7 +3821,7 @@ function toHtml(m){const e=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').repla
 const scaleFor=(w,h)=>Math.min(3000/Math.min(w,h),4500/Math.max(w,h));   // same letter size whatever the camera
 // average confidence, longer words counting more: about 90 for a readable page, far lower for a sideways one
 const sureness=P=>{let a=0,b=0;P.lines.forEach(l=>l.words.forEach(k=>{a+=k.conf*k.t.length;b+=k.t.length}));return b?a/b:0};
-async function mark(src,box,w,h,tick){const P=await readPage(src,box,scaleFor(w,h),tick);api.sure=sureness(P);if(api.sure<55)throw Object.assign(new Error('unreadable'),{unsure:true});return toMark(build(P)).replace(/’’(?=[a-z])/g,'’')}
+async function mark(src,box,w,h,tick,early){const P=await readPage(src,box,scaleFor(w,h),tick,early);api.sure=sureness(P);if(api.sure<55)throw Object.assign(new Error('unreadable'),{unsure:true});return toMark(build(P)).replace(/’’(?=[a-z])/g,'’')}
 const api={mark,stop,sure:0,page:findPage,read:async(...a)=>toHtml(await mark(...a))};return api;
 })();
 
@@ -3753,7 +3829,10 @@ const api={mark,stop,sure:0,page:findPage,read:async(...a)=>toHtml(await mark(..
    The element is built once and re-attached after every renderNotes(), so the photo, zoom and
    box survive opening Details, switching notes, etc. The notes pane stays in the DOM (hidden)
    because syncPanes() needs both boxes. The photo is never uploaded or saved. */
-const PH={open:false,el:null,url:null,box:null,zoom:1,look:false,busy:false,job:0,undo:null,st:[0,0],list:[],i:0,step:0,cache:new Map()};
+const PH={open:false,el:null,url:null,box:null,zoom:1,look:false,busy:false,job:0,undo:null,st:[0,0],list:[],i:0,step:0,cache:new Map(),early:{}};
+// early print: by the year of the note's work, unless ticked or unticked by hand (remembered per work until reload)
+const phWork=()=>(CUR&&CUR.work_id)||'';
+function phEarly(){const k=phWork();if(k in PH.early)return PH.early[k];const y=+(String(((W(k)||{}).pub||{}).year||'').match(/\d{4}/)||[0])[0];return y>1450&&y<1800}
 const phq=s=>PH.el.querySelector(s);
 function phMsg(t){if(PH.el)phq('.ph-msg').textContent=t}
 function phBuild(){
@@ -3771,17 +3850,19 @@ function phBuild(){
       <button class="tbtn" data-a="next" title="Next photo (→ when the photo pane is active)" aria-label="Next photo">›</button></div>
     <div class="ph-bar"><button class="btn sm" data-a="read">Read into quote</button>
       <button class="btn sm" data-a="page" title="Find the text on the page and read all of it, footnotes included. Margins, pencil notes beside the text and the facing page are left out.">Read whole page</button>
+      <label class="ph-old" title="For books printed before about 1800, with the long s (ſ). NOB ticks this itself from the work’s year. The spelling is kept as printed; only ſ becomes s."><input type="checkbox"> Early print (long s)</label>
       <button class="btn sm sec" data-a="clear" title="Remove the box (or click outside it)">Clear box</button>
       <button class="btn sm sec" data-a="undo">Undo insert</button>
       <span class="ph-msg" role="status"></span></div>
     <div class="ph-view"><div class="ph-empty"><b>Open a photo of the page</b><div><button class="btn sm" data-a="choose">Open photo…</button></div><span>To step through a whole folder with ‹ ›, click any photo in it and press ⌘A (Ctrl+A on Windows) before you open. For just a few, ⌘-click (Ctrl-click) the ones you want. You can also drop photos here. They stay on this device and aren’t saved with the note.</span></div>
       <div class="ph-stage"><img alt="Photo of the page" draggable="false"><div class="ph-sel">${['n','e','s','w','nw','ne','se','sw'].map(h=>`<i data-h="${h}"></i>`).join('')}</div></div></div>`;
   PH.el=d;
-  const [file,dir]=d.querySelectorAll('input'),pick=d.querySelector('select');
+  const [file,dir]=d.querySelectorAll('input[type=file]'),pick=d.querySelector('select');
   file.onchange=()=>{const f=[...file.files];file.value='';if(f.length)phOpen(f)};
   dir.onchange=()=>{const f=[...dir.files];dir.value='';phWiden(f)};
   dir.addEventListener('cancel',()=>phMsg(PH_HINT));
   pick.onchange=()=>{phGo(+pick.value);d.focus({preventScroll:true})};
+  d.querySelector('.ph-old input').onchange=e=>{PH.early[phWork()]=e.target.checked;d.focus({preventScroll:true})};
   // arrows change photo only while the photo pane has the focus; elsewhere they still step through notes
   d.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right)$/.test(e.key)||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target===pick||!PH.list.length)return;
     e.preventDefault();e.stopPropagation();phStep(e.key==='ArrowLeft'?-1:1)});
@@ -3824,6 +3905,7 @@ function phState(){const has=!!PH.url;
   phq('.ph-empty').style.display=has?'none':'';phq('.ph-stage').style.display=has?'':'none';const n=PH.list.length,many=n>0;phq('.ph-bar').style.display=has||PH.busy||many?'':'none';phq('.ph-nav').style.display=many?'':'none';
   phq('[data-a=prev]').disabled=PH.busy||(n>1&&PH.i<=0);phq('[data-a=next]').disabled=PH.busy||(n>1&&PH.i>=n-1);phq('select').disabled=PH.busy;
   phq('.ph-stage').classList.toggle('look',PH.look);
+  {const o=phq('.ph-old');o.style.display=has?'':'none';o.firstChild.checked=phEarly();o.firstChild.disabled=PH.busy}
   ['rot','out','in','fit'].forEach(a=>phq(`[data-a=${a}]`).disabled=!has||PH.busy);
   phq('.pane-head [data-a=choose]').disabled=PH.busy;
   phq('[data-a=read]').style.display=PH.box&&!PH.look&&!PH.busy?'':'none';
@@ -3902,19 +3984,19 @@ async function phRotate(){
 const phPage=()=>phRead(true);
 async function phRead(whole){
   if(PH.busy||!PH.url||(whole!==true&&!PH.box))return;
-  const target=CUR,job=++PH.job,file=PH.list[PH.i];   // pinned: the reading takes seconds, and CUR may move on meanwhile
-  PH.busy=true;phState();phMsg('Getting ready… (the first time downloads the reader, about 7 MB)');
+  const target=CUR,job=++PH.job,file=PH.list[PH.i],early=phEarly();   // pinned: the reading takes seconds, and CUR may move on meanwhile
+  PH.busy=true;phState();phMsg(`Getting ready… (the first time downloads the reader, about ${early?14:7} MB)`);
   try{
     const i=phq('img');
     let area=PH.box;
     if(whole===true){area=await PhotoText.page(PH.url,i.naturalWidth,i.naturalHeight);if(job!==PH.job){PH.busy=false;phState();phMsg(PH_HINT);return}
       if(!area){PH.busy=false;phState();phMsg('NOB couldn’t find a page of text here. If the photo is sideways, turn it with ↻. Otherwise, drag a box around the text.');return}
       PH.box=area.slice(0,4);phBox()}
-    const html=await PhotoText.read(PH.url,area,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)});
+    const html=await PhotoText.read(PH.url,area,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)},early);
     if(job!==PH.job)phMsg(PH_HINT);   // pane was closed: drop the result
     else if(CUR!==target){PH.busy=false;phState();phMsg('You moved to a different note, so nothing was added. Press “Read into quote” to add it to this one.');return}
-    else{phInsert(html,target);PH.undo.url=PH.url;phMarkRead(file);phList();PH.look=true;phZoomToBox();phMsg((whole===true?'Whole page added to the quote.':'Added to the quote.')+' Check it against the photo.')}
-  }catch(e){console.error(e);if(job===PH.job){const off=!window.Tesseract;
+    else{phInsert(html,target);PH.undo.url=PH.url;phMarkRead(file);phList();PH.look=true;phZoomToBox();phMsg((whole===true?'Whole page added to the quote.':'Added to the quote.')+' Check it against the photo.'+(!early&&PhotoText.sure<84?' If this is an early book with the long s, press “Undo insert”, tick “Early print”, and read it again.':''))}
+  }catch(e){console.error(e);if(job===PH.job){const off=e.off||!window.Tesseract;
     phMsg(e.unsure?'That didn’t come out as readable text, so nothing was added. If the photo is sideways, turn it with ↻ and box the text again.':off?'The reader couldn’t be downloaded. Check your connection and try again.':'Couldn’t read that. Try a box around a few full lines of text.')}}
   PH.busy=false;phState();if(!PH.open)PhotoText.stop();
 }
@@ -4655,7 +4737,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.20</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.21</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

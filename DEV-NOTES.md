@@ -586,3 +586,14 @@ session-info tools for full history).
 - The panel's style menu is a preview (`WC.style`, kept until reload); it does not change `DB.settings.citation_style`.
 - Field changes refresh the panel after 350 ms, so the layout doesn't move under a click.
 - `shortTitle` stops at the end of a first sentence, never ends on a comma, and drops a trailing "or,".
+
+## v2.21 - early print (long s) in the photo reader
+
+- Photo pane tick box "Early print (long s)": ticked by itself when the note's work is dated before 1800 (`phEarly`), can be changed by hand (kept per work until reload). Modern reading is unchanged.
+- `readEarly`: each line is read by three models (historical print `frak2021_0.905`, Middle English `enm`, modern `eng`), lined up letter by letter (`earlyAlign`), and settled word by word (`bestWord`, `earlyDecode`) with a list of period spellings. Period spelling (u/v, i/j) is kept; only the long s becomes s.
+- Needs two files next to index.html: `early/words.txt` (32,357 spellings with frequency digit, counted from 103 EEBO-TCP texts by `lex.py`; Rogers on Judges was not among them) and `early/frak2021_0.905.traineddata` (5,060,763 bytes, Stefan Weil / UB Mannheim, CC0, doi 10.5281/zenodo.10125246). Zenodo itself cannot be read by a web page, hence hosting it here.
+- Letters that touch the line below (`P.shared`) are now divided between the two lines rather than dropped (early print only).
+- Wrong words, line breaks and stops counted: Rogers on Judges p. 941, 148 -> 9 of 549 (this page was used for tuning); Rogers, Seven Treatises p. 213 (not used for tuning), 0 of 169; Owen EEBO scan, 60 -> 8 of 198. Because it picks real words, its remaining mistakes look plausible ("badges" for "badnes"): check against the photo.
+- Limits: superscript note marks and marginal notes are not picked out in early print; black letter is untested.
+- Fixed: a stray "(" from the reader at a line end could stop a page being read (`toMark` RegExp).
+- PDFs: ProQuest's PDF of Rogers on Judges holds only ~1,000 px per two-page opening, no better than a screen grab. Many others are 400 dpi and would gain from reading the PDF directly (not built).
