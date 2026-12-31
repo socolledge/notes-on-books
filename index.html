@@ -203,6 +203,13 @@ body.v2 #view-works,body.v2 #view-people,body.v2 #view-settings{
 .grp>summary::before{content:'▸';transition:transform .15s;font-size:11px}
 .grp[open]>summary::before{transform:rotate(90deg)}
 .grp .gi{padding:0 2px 12px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.fwords{background:var(--bg);border-radius:9px;padding:8px 11px;margin:4px 0 8px;font-size:14px;line-height:1.45}
+.fmatch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:2px 0 7px}
+.seg2{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg2 button{border:none;background:#fff;color:var(--ink);padding:6px 11px;font-size:13px}
+.seg2 button.on{background:var(--accent);color:#fff}
+.sortsel{flex:1;min-width:0;width:auto}
+.nrow .r1 .added{margin-left:auto;white-space:nowrap}
 .menuwrap{position:relative;display:inline-flex}
 .omenu{position:absolute;right:0;top:100%;margin-top:5px;background:var(--panel);border:1px solid var(--line);
   border-radius:10px;box-shadow:0 10px 30px rgba(60,48,32,.18);min-width:200px;padding:5px;display:none;z-index:90}
@@ -3025,8 +3032,9 @@ try{Object.assign(UI,JSON.parse(localStorage.getItem('nob_ui')||'{}'))}catch(e){
 function saveUI(){try{localStorage.setItem('nob_ui',JSON.stringify(UI))}catch(e){}}
 let FILTERS_OPEN=false;
 function toggleFilters(){FILTERS_OPEN=!FILTERS_OPEN;renderNotes()}
-function setLibPerson(v){LIB.person=v;
-  if(LIB.work&&v&&!DB.wc.some(c=>c.work_id===LIB.work&&c.person_id===v))LIB.work='';
+function setLibPerson(v){if(!v)return;LIB.person=LIB.person.includes(v)?LIB.person.filter(x=>x!==v):[...LIB.person,v];
+  // a chosen work that none of the chosen authors wrote would match nothing
+  if(!LIB.grpAny&&LIB.person.length)LIB.work=LIB.work.filter(w=>LIB.person.some(p=>DB.wc.some(c=>c.work_id===w&&c.person_id===p)||chaptersOf(p).some(c=>c.work_id===w)));
   renderNotes()}
 function togCls(id){const e=$(id);if(e)e.classList.toggle('open')}
 function closeMenus(){['note-menu','filters-pop'].forEach(id=>{const e=$(id);if(e)e.classList.remove('open')})}
@@ -3035,8 +3043,7 @@ function activeFilterCount(){
   let n=0;
   if(LIB.q&&LIB.q.trim())n++;
   n+=LIB.tags.length;
-  if(LIB.purpose)n++; if(LIB.person)n++; if(LIB.work)n++;
-  if(LIB.scripture&&LIB.scripture.trim())n++;
+  n+=LIB.purpose.length+LIB.person.length+LIB.work.length+scrList().length;
   Object.keys(LIB.pf||{}).forEach(k=>{if((LIB.pf[k]||[]).length)n++});
   return n;
 }
@@ -3094,9 +3101,7 @@ function toolRowHtml(){
       <option value="" ${activeViewId()?'':'selected'}>${activeViewId()?'— views —':'Saved views…'}</option>
       ${DB.settings.saved_filters.map(v=>`<option value="${v.id}" ${activeViewId()===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select>`:''}
     ${fc?'<button class="btn sm gho" onclick="clearLib()">Clear</button>':''}
-    <select onchange="LIB.sort=this.value;renderNotes()" title="Sort order">
-      ${[['new','newest first'],['old','oldest first'],['author','sort: author'],['title','sort: title'],['year','sort: pub date'],['page','sort: work + page'],['pagenum','sort: page number']].map(([v,l])=>`<option value="${v}" ${LIB.sort===v?'selected':''}>${l}</option>`).join('')}
-    </select>
+    ${UI.listHidden?sortSelHtml():''}
     <span style="flex:1"></span>
     <button class="btn sm ${(UI.listHidden&&UI.detHidden)?'':'gho'}" onclick="toggleFocus()" title="Collapse both side panels">${(UI.listHidden&&UI.detHidden)?'Exit focus':'Focus'}</button>
     <button class="btn sm sec ptog paneltog ${UI.detHidden?'':'on'}" onclick="toggleDet()" title="${UI.detHidden?'Show':'Hide'} note details">Details ☰</button>
@@ -3109,38 +3114,45 @@ function filtersPopHtml(){
      by frequency was filtering invisibly, with nothing on screen saying which. */
   const top=[...new Set([...LIB.tags,...pinned,
     ...Object.keys(counts).filter(t=>!pinned.includes(t)).sort((a,b)=>counts[b]-counts[a]).slice(0,10)])];
-  const ff=filterableFields().filter(f=>!LIB.purpose||f.purpose===LIB.purpose);
+  const ff=filterableFields().filter(f=>!LIB.purpose.length||LIB.purpose.includes(f.purpose)),words=libWords();
+  const byAuthor=LIB.person.length&&!LIB.grpAny;
   return `<div class="fpop${FILTERS_OPEN?' open':''}" id="filters-pop">
     <div class="row" style="margin-bottom:4px"><b class="small">Filters</b><span style="flex:1"></span>
       <button class="btn sm gho" onclick="clearLib()">Clear all</button>
       <button class="btn sm sec" onclick="toggleFilters()">Done</button></div>
+    <div id="fwords">${fwordsHtml(libResults().length)}</div>
+    ${words.length>1||LIB.grpAny?`<div class="fmatch">Different filters: <span class="seg2"><button class="${LIB.grpAny?'':'on'}" onclick="LIB.grpAny=false;renderNotes()">match all</button><button class="${LIB.grpAny?'on':''}" onclick="LIB.grpAny=true;renderNotes()">match any</button></span></div>`:''}
     <details class="grp" open><summary>Search in</summary><div class="gi">
       <span class="chip ${LIB.inQ?'on':''}" onclick="LIB.inQ=!LIB.inQ;renderNotes()">quotes</span>
       <span class="chip ${LIB.inN?'on':''}" onclick="LIB.inN=!LIB.inN;renderNotes()">notes</span>
       <span class="chip ${LIB.inT?'on':''}" onclick="LIB.inT=!LIB.inT;renderNotes()">tags</span>
     </div></details>
     <details class="grp" ${LIB.tags.length?'open':''}><summary>Tags${LIB.tags.length?' <span class="badge">'+LIB.tags.length+'</span> <span style="text-transform:none;font-weight:400;color:var(--accent)">'+esc(LIB.tags.join(', '))+'</span>':''}</summary><div class="gi">
+      <div class="fmatch" style="width:100%">Notes with <span class="seg2"><button class="${LIB.tagAny?'':'on'}" onclick="LIB.tagAny=false;renderNotes()">all of these tags</button><button class="${LIB.tagAny?'on':''}" onclick="LIB.tagAny=true;renderNotes()">any of these tags</button></span></div>
       ${top.map(t=>`<span class="chip ${LIB.tags.includes(t)?'on':''}" onclick="libTag('${esc(t).replace(/'/g,"\\'")}')">${esc(t)}</span>`).join('')}
       <input id="lib-tag-in" placeholder="+ tag filter" style="width:120px" autocomplete="off">
     </div></details>
-    <details class="grp" ${LIB.purpose?'open':''}><summary>Purpose${LIB.purpose?' <span class="badge">1</span>':''}</summary><div class="gi">
-      <span class="chip ${!LIB.purpose?'on':''}" onclick="LIB.purpose='';renderNotes()">any</span>
-      ${DB.purposes.map(p=>`<span class="chip ${LIB.purpose===p.name?'on':''}" onclick="LIB.purpose='${esc(p.name).replace(/'/g,"\\'")}';renderNotes()">${esc(p.name)}</span>`).join('')}
+    <details class="grp" ${LIB.purpose.length?'open':''}><summary>Purpose${LIB.purpose.length?' <span class="badge">'+LIB.purpose.length+'</span>':''}</summary><div class="gi">
+      <span class="chip ${!LIB.purpose.length?'on':''}" onclick="LIB.purpose=[];renderNotes()">any</span>
+      ${DB.purposes.map(p=>`<span class="chip ${LIB.purpose.includes(p.name)?'on':''}" onclick="libPick('purpose','${esc(p.name).replace(/'/g,"\\'")}')">${esc(p.name)}</span>`).join('')}
       ${ff.map(f=>{const pkey=f.purpose+'|'+f.key,vals=fieldValues(f.purpose,f.key);
         if(!vals.length)return'';
         return `<div style="width:100%;margin-top:8px"><div class="small muted" style="margin-bottom:4px">${esc(f.purpose)} · ${esc(f.label)}</div>
           ${vals.map(v=>`<span class="chip ${(LIB.pf[pkey]||[]).includes(v)?'on':''}" onclick="togglePF('${esc(pkey).replace(/'/g,"\\'")}','${esc(v).replace(/'/g,"\\'")}')">${esc(v)}</span>`).join('')}</div>`}).join('')}
-      ${!LIB.purpose?'<div class="small muted" style="width:100%;margin-top:6px">Purpose-specific filters appear once you pick a purpose.</div>':''}
+      ${!LIB.purpose.length?'<div class="small muted" style="width:100%;margin-top:6px">Purpose-specific filters appear once you pick a purpose.</div>':''}
     </div></details>
-    <details class="grp" ${LIB.scripture?'open':''}><summary>Scripture${LIB.scripture?' <span class="badge">1</span>':''}</summary><div class="gi">
-      <input placeholder="e.g. Romans 8 or John 3:16" value="${esc(LIB.scripture)}" style="flex:1" oninput="LIB.scripture=this.value;renderNotesList();refreshPager()">
+    <details class="grp" ${LIB.scripture?'open':''}><summary>Scripture${scrList().length?' <span class="badge">'+scrList().length+'</span>':''}</summary><div class="gi">
+      <input placeholder="e.g. Romans 8; John 3:16 (a semicolon means “or”)" value="${esc(LIB.scripture)}" style="flex:1" oninput="LIB.scripture=this.value;renderNotesList();refreshPager()">
     </div></details>
-    <details class="grp" ${(LIB.person||LIB.work)?'open':''}><summary>Author &amp; work</summary><div class="gi">
-      <select onchange="setLibPerson(this.value)"><option value="">any author</option>
-        ${DB.people.map(p=>`<option value="${p.id}" ${LIB.person===p.id?'selected':''}>${esc(invertName(p))}</option>`).join('')}</select>
-      <select onchange="LIB.work=this.value;renderNotes()"><option value="">${LIB.person?'any work by this author':'any work'}</option>
-        ${(LIB.person?DB.works.filter(w=>DB.wc.some(c=>c.work_id===w.id&&c.person_id===LIB.person)||chaptersOf(LIB.person).some(c=>c.work_id===w.id)):DB.works)
-          .map(w=>`<option value="${w.id}" ${LIB.work===w.id?'selected':''}>${esc(w.title)}</option>`).join('')}</select>
+    <details class="grp" ${(LIB.person.length||LIB.work.length)?'open':''}><summary>Author &amp; work${LIB.person.length+LIB.work.length?' <span class="badge">'+(LIB.person.length+LIB.work.length)+'</span>':''}</summary><div class="gi">
+      ${LIB.person.map(id=>`<span class="chip on" onclick="setLibPerson('${id}')" title="Remove">${esc((DB.people.find(p=>p.id===id)||{}).name||'?')} ×</span>`).join('')}
+      <select onchange="setLibPerson(this.value)"><option value="">${LIB.person.length?'or another author…':'any author'}</option>
+        ${DB.people.filter(p=>!LIB.person.includes(p.id)).map(p=>`<option value="${p.id}">${esc(invertName(p))}</option>`).join('')}</select>
+      <div style="width:100%"></div>
+      ${LIB.work.map(id=>`<span class="chip on" onclick="libPick('work','${id}')" title="Remove">${esc((W(id)||{}).title||'?')} ×</span>`).join('')}
+      <select onchange="libPick('work',this.value)"><option value="">${LIB.work.length?'or another work…':byAuthor?`any work by ${LIB.person.length>1?'these authors':'this author'}`:'any work'}</option>
+        ${(byAuthor?DB.works.filter(w=>LIB.person.some(p=>DB.wc.some(c=>c.work_id===w.id&&c.person_id===p)||chaptersOf(p).some(c=>c.work_id===w.id))):DB.works).filter(w=>!LIB.work.includes(w.id))
+          .map(w=>`<option value="${w.id}">${esc(w.title)}</option>`).join('')}</select>
     </div></details>
     <details class="grp" open><summary>Saved views</summary><div class="gi">
       <button class="btn sm sec" onclick="saveView()">💾 Save current filters as a view</button>
@@ -3150,6 +3162,11 @@ function filtersPopHtml(){
   </div>`;
 }
 
+const LIB_SORTS=[['new','Date added, newest first'],['old','Date added, oldest first'],['author','Author'],['title','Title of work'],['year','Publication date'],['page','Work, then page'],['pagenum','Page number']];
+const sortSelHtml=()=>`<select class="sortsel" onchange="LIB.sort=this.value;renderNotes();const l=$('lib-results');if(l)l.scrollTop=0" title="Sort order" aria-label="Sort order">${LIB_SORTS.map(([v,l])=>`<option value="${v}" ${(LIB.sort||'new')===v?'selected':''}>${l}</option>`).join('')}</select>`;
+// when a note was added, in this device's own time
+function addedLabel(d){const t=new Date(d||NaN);if(isNaN(t))return'';const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()),n=Math.round((day(new Date())-day(t))/864e5);
+  return n===0?'today':n===1?'yesterday':t.toLocaleDateString('en-GB',{day:'numeric',month:'short',...(t.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'})})}
 function listColHtml(){
   return `<div class="listcol">
     <div class="listhead">
@@ -3158,6 +3175,7 @@ function listColHtml(){
       <button class="btn sm ${LIB.selMode?'':'gho'}" onclick="toggleSelMode()" title="Tick several results to copy or bulk-edit them">${LIB.selMode?'Done selecting':'☑ Select'}</button>
       <button class="btn sm sec" onclick="toggleList()" title="Hide the results list">‹ Hide</button>
     </div>
+    <div class="listhead" style="border-top:none"><span class="small muted">Sort</span>${sortSelHtml()}</div>
     <div class="listhead" style="border-top:none">
       <button class="btn sm sec" onclick="exportNotes('quote')" title="Copy quote + citation">Quote${LIB.sel.size?' ('+LIB.sel.size+')':''}</button>
       <button class="btn sm sec" onclick="exportNotes('qnote')" title="Copy quote + citation + your note">Q+Note${LIB.sel.size?' ('+LIB.sel.size+')':''}</button>
@@ -3177,9 +3195,10 @@ function renderNotesList(keepScroll){
   const _pos=(keepScroll!==undefined)?keepScroll:(_el?_el.scrollTop:0);
   const host=$('lib-results');
   const cnt=$('lib-count');if(cnt)cnt.innerHTML=`${DB.notes.length} notes · <b>${rs.length} shown</b>`;
+  const fw=$('fwords');if(fw)fw.innerHTML=fwordsHtml(rs.length);
   const sc=$('strip-count');if(sc)sc.textContent=rs.length;
   if(!host)return;
-  let out='',lastW='\u0000';
+  let out='',lastW='\u0000';const dated=!['author','title','year','page','pagenum'].includes(LIB.sort),tagsOf=n=>[...(n.tags||[])].sort((a,b)=>LIB.tags.includes(b)-LIB.tags.includes(a));   // the tags filtered for come first
   rs.slice(0,400).forEach(n=>{
     const w=W(n.work_id);
     const key=w?w.id:'none';
@@ -3190,9 +3209,9 @@ function renderNotesList(keepScroll){
     }
     const loc=locatorStr(n.locators)||'—';
     out+=`<button class="nrow ${CUR&&n.id===CUR.id?'on':''}" onclick="openNote('${n.id}')">
-      <div class="r1">${LIB.selMode?`<input type="checkbox" ${LIB.sel.has(n.id)?'checked':''} onclick="event.stopPropagation();selNote('${n.id}',this.checked)" style="width:16px;height:16px;margin:0 4px 0 0">`:''}<b>${esc(loc)}</b>${(n.purposes||[]).map(p=>'<span>· '+esc(p)+'</span>').join('')}</div>
+      <div class="r1">${LIB.selMode?`<input type="checkbox" ${LIB.sel.has(n.id)?'checked':''} onclick="event.stopPropagation();selNote('${n.id}',this.checked)" style="width:16px;height:16px;margin:0 4px 0 0">`:''}<b>${esc(loc)}</b>${(n.purposes||[]).map(p=>'<span>· '+esc(p)+'</span>').join('')}${dated?`<span class="added">${addedLabel(n.date_added)}</span>`:''}</div>
       <div class="r2">${hl(esc(stripHtml(n.quote_html||n.note_html||'(empty)')).slice(0,220))}</div>
-      <div class="r3">${(n.scripture_refs||[]).slice(0,3).map(r=>`<span class="tg">📖 ${esc(refLabel(r))}</span>`).join('')}${(n.tags||[]).slice(0,2).map(t=>`<span class="tg">${esc(t)}</span>`).join('')}${(n.tags||[]).length>2?`<span class="tg">+${n.tags.length-2}</span>`:''}</div>
+      <div class="r3">${(n.scripture_refs||[]).slice(0,3).map(r=>`<span class="tg">📖 ${esc(refLabel(r))}</span>`).join('')}${tagsOf(n).slice(0,2).map(t=>`<span class="tg">${esc(t)}</span>`).join('')}${(n.tags||[]).length>2?`<span class="tg">+${n.tags.length-2}</span>`:''}</div>
     </button>`;
   });
   host.innerHTML=out||'<p class="small muted" style="padding:14px">No notes match these filters.</p>';
@@ -4333,21 +4352,27 @@ function noteNumber(){
 
 <script>
 /* ================= library ================= */
-let LIB={q:'',inQ:true,inN:true,inT:true,tags:[],purpose:'',work:'',person:'',scripture:'',sort:'new',selMode:false,sel:new Set(),pf:{}};
+/* purpose, work and person are lists since v2.25 (a note matches if it has any of them); saved views and
+   stored state from before then hold a single id, which libFix() wraps. tagAny: any of the tags, not all.
+   grpAny: a note need match only one of the filters (tags, author, scripture…), not every one. */
+const libBlank=()=>({q:'',inQ:true,inN:true,inT:true,tags:[],tagAny:false,grpAny:false,purpose:[],work:[],person:[],scripture:'',sort:'new',selMode:false,sel:new Set(),pf:{}});
+function libFix(){['purpose','work','person'].forEach(k=>{const v=LIB[k];LIB[k]=Array.isArray(v)?v:v?[v]:[]});LIB.tagAny=!!LIB.tagAny;LIB.grpAny=!!LIB.grpAny;if(!LIB.pf)LIB.pf={}}
+let LIB=libBlank();
 try{const _ls=JSON.parse(localStorage.getItem('nob_lib')||'null');if(_ls){Object.assign(LIB,_ls);LIB.sel=new Set();LIB.selMode=false}}catch(e){}
-function saveLibState(){try{localStorage.setItem('nob_lib',JSON.stringify({q:LIB.q,inQ:LIB.inQ,inN:LIB.inN,inT:LIB.inT,tags:LIB.tags,purpose:LIB.purpose,work:LIB.work,person:LIB.person,scripture:LIB.scripture,sort:LIB.sort,pf:LIB.pf}))}catch(e){}}
-function libSnapshot(){return{q:LIB.q,inQ:LIB.inQ,inN:LIB.inN,inT:LIB.inT,tags:[...LIB.tags],purpose:LIB.purpose,work:LIB.work,person:LIB.person,scripture:LIB.scripture,sort:LIB.sort,pf:JSON.parse(JSON.stringify(LIB.pf||{}))}}
+libFix();
+function saveLibState(){try{localStorage.setItem('nob_lib',JSON.stringify({q:LIB.q,inQ:LIB.inQ,inN:LIB.inN,inT:LIB.inT,tags:LIB.tags,tagAny:LIB.tagAny,grpAny:LIB.grpAny,purpose:LIB.purpose,work:LIB.work,person:LIB.person,scripture:LIB.scripture,sort:LIB.sort,pf:LIB.pf}))}catch(e){}}
+function libSnapshot(){return{q:LIB.q,inQ:LIB.inQ,inN:LIB.inN,inT:LIB.inT,tags:[...LIB.tags],tagAny:LIB.tagAny,grpAny:LIB.grpAny,purpose:[...LIB.purpose],work:[...LIB.work],person:[...LIB.person],scripture:LIB.scripture,sort:LIB.sort,pf:JSON.parse(JSON.stringify(LIB.pf||{}))}}
 /* The toolbar dropdown shows which saved view is active — until you change a filter, at which
    point it's no longer that view and the dropdown says so. */
 let ACTIVE_VIEW=null;   // {id, snap}
 function activeViewId(){return(ACTIVE_VIEW&&JSON.stringify(libSnapshot())===ACTIVE_VIEW.snap)?ACTIVE_VIEW.id:null}
-function applyView(id){if(!id)return;const v=(DB.settings.saved_filters||[]).find(x=>x.id===id);if(!v)return;Object.assign(LIB,JSON.parse(JSON.stringify(v.filters)));if(!LIB.pf)LIB.pf={};LIB.sel=new Set();
+function applyView(id){if(!id)return;const v=(DB.settings.saved_filters||[]).find(x=>x.id===id);if(!v)return;Object.assign(LIB,{tagAny:false,grpAny:false},JSON.parse(JSON.stringify(v.filters)));libFix();LIB.sel=new Set();
   ACTIVE_VIEW={id,snap:JSON.stringify(libSnapshot())};renderLibrary()}
 function saveView(){const name=prompt('Name this view (current search, filters, and sort will be saved):');if(!name)return;DB.settings.saved_filters=DB.settings.saved_filters||[];const nid='v_'+Date.now().toString(36);DB.settings.saved_filters.push({id:nid,name:name.trim(),filters:libSnapshot()});ACTIVE_VIEW={id:nid,snap:JSON.stringify(libSnapshot())};saveSettings();renderLibrary();toast('View saved')}
 function deleteView(id){const v=(DB.settings.saved_filters||[]).find(x=>x.id===id);if(!v)return;if(!confirm(`Delete saved view "${v.name}"?\n\nYour notes are not affected.`))return;
   DB.settings.saved_filters=DB.settings.saved_filters.filter(x=>x.id!==id);if(ACTIVE_VIEW&&ACTIVE_VIEW.id===id)ACTIVE_VIEW=null;saveSettings();FILTERS_OPEN=true;renderLibrary()}
-function gotoChapterNotes(pid,wid){gotoWorkNotes(wid);LIB.person=pid;renderNotes()}
-function gotoWorkNotes(wid){LIB.q='';LIB.tags=[];LIB.purpose='';LIB.person='';LIB.scripture='';LIB.work=wid;LIB.sort='page';LIB.selMode=false;LIB.sel=new Set();LIB.pf={};showList();nav('notes')}
+function gotoChapterNotes(pid,wid){gotoWorkNotes(wid);LIB.person=[pid];renderNotes()}
+function gotoWorkNotes(wid){LIB.q='';LIB.tags=[];LIB.grpAny=false;LIB.purpose=[];LIB.person=[];LIB.scripture='';LIB.work=[wid];LIB.sort='page';LIB.selMode=false;LIB.sel=new Set();LIB.pf={};showList();nav('notes')}
 function sortNotes(arr){
   const st=LIB.sort||'new';
   /* Page sort considers ONLY page-type locators, ignoring chapter/kindle/EEBO alongside them.
@@ -4374,13 +4399,13 @@ function sortNotes(arr){
   const wt=n=>{const w=W(n.work_id);return w?w.title:'zzzz'};
   const yr=n=>{const w=W(n.work_id);const y=w&&w.pub?parseInt(w.pub.year):NaN;return isNaN(y)?Infinity:y};
   const c=[...arr];
-  if(st==='old')c.sort((a,b)=>(a.date_added||'').localeCompare(b.date_added||''));
+  if(st==='old')c.sort((a,b)=>(a.date_added||'').localeCompare(b.date_added||'')||pageCmp(a,b));
   else if(st==='author')c.sort((a,b)=>aw(a).localeCompare(aw(b))||wt(a).localeCompare(wt(b))||pageCmp(a,b));
   else if(st==='title')c.sort((a,b)=>wt(a).localeCompare(wt(b))||pageCmp(a,b));
   else if(st==='year')c.sort((a,b)=>yr(a)-yr(b)||wt(a).localeCompare(wt(b))||pageCmp(a,b));
   else if(st==='page')c.sort((a,b)=>wt(a).localeCompare(wt(b))||pageCmp(a,b));
   else if(st==='pagenum')c.sort((a,b)=>pageCmp(a,b)||wt(a).localeCompare(wt(b)));
-  else c.sort((a,b)=>(b.date_added||'').localeCompare(a.date_added||''));
+  else c.sort((a,b)=>(b.date_added||'').localeCompare(a.date_added||'')||pageCmp(a,b));
   return c;
 }
 function toggleSelMode(){LIB.selMode=!LIB.selMode;LIB.sel=new Set();renderLibrary()}
@@ -4441,7 +4466,8 @@ async function bulkPurpose(add){
 /* renderLibraryOld removed — superseded by renderNotes() */
 
 function libTag(t){LIB.tags.includes(t)?LIB.tags=LIB.tags.filter(x=>x!==t):LIB.tags.push(t);renderLibrary()}
-function clearLib(){LIB={q:'',inQ:true,inN:true,inT:true,tags:[],purpose:'',work:'',person:'',scripture:'',sort:LIB.sort,selMode:false,sel:new Set(),pf:{}};renderLibrary()}
+function clearLib(){LIB={...libBlank(),sort:LIB.sort,tagAny:LIB.tagAny};renderLibrary()}
+function libPick(k,v){if(!v)return;const a=LIB[k];LIB[k]=a.includes(v)?a.filter(x=>x!==v):[...a,v];renderNotes()}
 function filterableFields(){
   const out=[];
   DB.purposes.forEach(p=>(p.fields||[]).forEach(f=>{if(f.filterable)out.push({purpose:p.name,key:f.key,label:f.label})}));
@@ -4464,25 +4490,38 @@ const chapterPersonIds=n=>splitAuthorList(n.chapter_author).map(a=>{const p=find
 const chapterPersonId=n=>chapterPersonIds(n)[0]||null;
 const chaptersOf=pid=>{const seen=new Map();DB.notes.forEach(n=>{if(n.chapter_author&&chapterPersonIds(n).includes(pid)){const k=n.work_id+'|'+normPart(n.chapter_title);
   if(!seen.has(k))seen.set(k,{work_id:n.work_id,title:n.chapter_title,count:0});seen.get(k).count++}});return[...seen.values()]};
+const scrList=()=>(LIB.scripture||'').split(';').map(x=>x.trim()).filter(Boolean);
+// one test for each kind of filter in use
+function libTests(){
+  const T=[];
+  if(LIB.work.length)T.push(n=>LIB.work.includes(n.work_id));
+  // a chapter author matches only the notes from their chapter, not the whole edited volume
+  if(LIB.person.length){const ws=new Set(DB.wc.filter(c=>LIB.person.includes(c.person_id)).map(c=>c.work_id));T.push(n=>ws.has(n.work_id)||chapterPersonIds(n).some(p=>LIB.person.includes(p)))}
+  if(LIB.purpose.length)T.push(n=>(n.purposes||[]).some(p=>LIB.purpose.includes(p)));
+  if(LIB.tags.length)T.push(n=>{const has=t=>(n.tags||[]).includes(t);return LIB.tagAny?LIB.tags.some(has):LIB.tags.every(has)});
+  const sq=scrList().map(parseScriptureQuery);
+  if(sq.length)T.push(n=>sq.some(q=>q&&(n.scripture_refs||[]).some(r=>refMatchesQuery(r,q))));
+  for(const pkey in LIB.pf){const sep=pkey.indexOf('|'),purpose=pkey.slice(0,sep),key=pkey.slice(sep+1);
+    T.push(n=>{const nv=n.purpose_values&&n.purpose_values[purpose]&&n.purpose_values[purpose][key];return !!nv&&LIB.pf[pkey].includes(nv)})}
+  return T;
+}
+// the filters in words, for the top of the Filters panel
+function libWords(){
+  const or=a=>a.join(' or '),P=[];
+  if(LIB.tags.length)P.push('tagged '+LIB.tags.join(LIB.tagAny?' or ':' and '));
+  if(LIB.purpose.length)P.push('for '+or(LIB.purpose));
+  for(const k in LIB.pf)P.push(or(LIB.pf[k]));
+  if(scrList().length)P.push('citing '+or(scrList()));
+  if(LIB.person.length)P.push('by '+or(LIB.person.map(id=>(DB.people.find(p=>p.id===id)||{}).name||'?')));
+  if(LIB.work.length)P.push('from '+or(LIB.work.map(id=>(W(id)||{}).title||'?')));
+  return P;
+}
+function fwordsHtml(n){const P=libWords(),q=LIB.q.trim();return P.length?`<div class="fwords"><b>${n}</b> note${n===1?'':'s'} ${P.map(esc).join(LIB.grpAny?' <b>or</b> ':' <b>and</b> ')}${q?`${P.length>1&&LIB.grpAny?',':''} <b>and</b> containing “${esc(q)}”`:''}</div>`:''}
 function libResults(){
   const q=LIB.q.trim().toLowerCase();
-  const toks=q?q.split(/\s+/):[];
+  const toks=q?q.split(/\s+/):[],tests=libTests();
   const res=DB.notes.filter(n=>{
-    if(LIB.work&&n.work_id!==LIB.work)return false;
-    // a chapter author matches only the notes from their chapter, not the whole edited volume
-    if(LIB.person){const w=W(n.work_id);if(!(w&&DB.wc.some(c=>c.work_id===w.id&&c.person_id===LIB.person))&&!chapterPersonIds(n).includes(LIB.person))return false}
-    if(LIB.purpose&&!(n.purposes||[]).includes(LIB.purpose))return false;
-    if(LIB.tags.length&&!LIB.tags.every(t=>(n.tags||[]).includes(t)))return false;
-    if(LIB.scripture&&LIB.scripture.trim()){
-      const sq=parseScriptureQuery(LIB.scripture);
-      if(!sq)return false;
-      if(!(n.scripture_refs||[]).some(r=>refMatchesQuery(r,sq)))return false;
-    }
-    for(const pkey in(LIB.pf||{})){
-      const sep=pkey.indexOf('|'), purpose=pkey.slice(0,sep), key=pkey.slice(sep+1);
-      const nv=n.purpose_values&&n.purpose_values[purpose]&&n.purpose_values[purpose][key];
-      if(!nv||!LIB.pf[pkey].includes(nv))return false;
-    }
+    if(tests.length&&!(LIB.grpAny?tests.some(t=>t(n)):tests.every(t=>t(n))))return false;
     if(!toks.length)return true;
     const w=W(n.work_id);
     let hay='';
@@ -4949,7 +4988,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.24</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.25</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

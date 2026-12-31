@@ -628,3 +628,12 @@ session-info tools for full history).
 - Large first letters are put back on their word, as printed ("MY purpose").
 - Not handled: side-by-side tables (rows are read straight across), formulas.
 - Checked against pdftotext on 231 pages of 8 PDFs: no text lost. test-harness/pdf-text-test.js, make-test-pdf.py.
+
+## v2.25 - "or" filters, sort in the results pane
+
+- Tags: "all of these tags / any of these tags" (`LIB.tagAny`, remembered). Purposes, authors and works can each hold several, and a note needs any one of them; Scripture takes several separated by semicolons.
+- `LIB.grpAny`: "match any" across the different kinds of filter (default: match all). The search box always narrows.
+- `LIB.purpose/work/person` are now lists. `libFix()` wraps the single values in older saved views and stored state.
+- `libTests()` holds the matching rules; `libWords()` / `fwordsHtml()` say the filters in words with a count at the top of the panel.
+- Sort menu moved from the toolbar to the results pane (toolbar only while the pane is hidden), with plain labels. Sorting by date added shows each note's date. Notes added at the same moment keep page order. Editing doesn't change the date added.
+- Rows show the tags being filtered for first.
