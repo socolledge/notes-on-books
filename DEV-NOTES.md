@@ -597,3 +597,12 @@ session-info tools for full history).
 - Limits: superscript note marks and marginal notes are not picked out in early print; black letter is untested.
 - Fixed: a stray "(" from the reader at a line end could stop a page being read (`toMark` RegExp).
 - PDFs: ProQuest's PDF of Rogers on Judges holds only ~1,000 px per two-page opening, no better than a screen grab. Many others are 400 dpi and would gain from reading the PDF directly (not built).
+
+## v2.22 - scripture detector rewritten, tag spelling, Works by author
+
+- `detectScriptureRefs` reads the text after each "Book Chapter" step by step (verse, range, list, continuation). New: a space after the full stop ("Rom. 8. 28", "John 3. 16"), a missing one ("Psalm. 128 1."), "ver."/"v.", "2 King. 22,19", "& 30", continuations in the same book ("Deut. 10:12; 11:1", "Psal. 3. 6. and 4. 8."), "105-6", one-chapter books ("Jude 4" = 1:4), no space after the book ("Isa.2:21"), chapter numbers checked. More spellings: Matth, Mat, Luk, Ephes, Esay, Esa, Reuel, Psalme, Zach, Ezech, Hebr and others.
+- Guards: "Rom. 5. 2 Cor. 3" and "Genesis 4. 2) Next" are chapters only; short words (is, am, re, ...) need a capital and a full stop unless a colon verse follows; "I th..." is no longer read as "1 Th". `scrText` keeps paragraph ends, so numbers in the next paragraph are not verses.
+- `planScripture(n)` = what a rescan would do to a note: add, fix (chapter-only replaced by its verse), drop (made from ordinary words, e.g. "that is. I think" -> Isaiah 1). Hand-added references stay. Settings > Rescan shows the list first; `applyScripturePlan` saves. The editor's button uses the same rules.
+- Tags: `tagName` (first letter capital; reuses an existing tag in any capitalisation), used by every way of adding a tag. `tidyTags` merges old twins; its button shows in Settings only when there is something to tidy.
+- Works list opens sorted by author.
+- Still not read: "Ibid.", a bare "ver. 5", chapter ranges ("Job 38-41" gives Job 38).
