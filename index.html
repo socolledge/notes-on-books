@@ -345,6 +345,168 @@ table.tags td{border-bottom:1px solid var(--line);padding:6px 8px;font-size:13.5
 #splash .sp-title{font-family:var(--serif);font-size:26px;font-weight:600;color:#2b2620;margin-top:14px}
 #splash .sp-quote{font-family:var(--serif);font-size:12.5px;font-style:italic;color:#8a8177;line-height:1.55;margin-top:14px;max-width:280px}
 #splash .sp-attr{font-size:11px;color:#a4834f;margin-top:8px;letter-spacing:.06em}
+/* ================= iPhone layout (v2.26) =================
+   Every rule here starts with body.phone, a class set only when the DEVICE's own screen is phone-sized
+   (see PHONE in the script), never by window width: an iPad in a narrow split, or a narrow window on a
+   Mac, keeps the layout it has always had. */
+#ptop,#ptabs{display:none}
+body.phone{-webkit-text-size-adjust:100%}
+body.phone #appbar{display:none}
+body.phone.v2 #app{position:fixed;left:0;right:0;top:var(--vv-offset,0px)}
+body.phone input:not([type=checkbox]):not([type=radio]),body.phone select,body.phone textarea{font-size:16px;min-height:42px}   /* under 16px, iOS zooms the page on focus */
+body.phone .btn,body.phone .btn.sm{min-height:42px;padding:8px 14px;font-size:15px;border-radius:9px}
+body.phone .tbtn{min-width:42px;height:42px;font-size:16px;border-radius:8px}
+body.phone .chip{padding:9px 14px;font-size:15px}
+body.phone .chip .x{padding:4px 0 4px 8px;margin:-4px 0}
+body.phone .small{font-size:13.5px}
+body.phone .pi{width:24px;height:24px;display:block;flex:none}
+body.phone #ptop{display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;background:var(--panel);padding:calc(4px + env(safe-area-inset-top)) 8px 4px 16px;font-family:var(--serif);font-weight:700;font-size:20px;min-height:50px}
+body.phone #ptop button,.ph-ib{background:none;border:none;color:var(--accent);min-width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;gap:2px;font-size:16px;font-weight:600;padding:0 6px}
+.ph-ib:disabled{opacity:.3}
+body.phone #ptabs{display:grid;grid-template-columns:repeat(5,1fr);flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+#ptabs button{background:none;border:none;color:var(--muted);font-size:11.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:50px;padding:0}
+#ptabs button.on{color:var(--accent)}
+#ptabs .shoot span{width:50px;height:50px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center}
+#ptabs .shoot .pi{width:28px;height:28px}
+body.phone.stack-detail.pv-notes #ptop,body.phone.stack-detail.pv-notes #ptabs,body.phone.stack-detail.pv-notes .popwrap,body.phone.kb #ptabs{display:none}
+body.phone #toast{bottom:calc(84px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 32px);font-size:15px}
+body.phone .ac-box{font-size:16px}
+body.phone .ac-box>*{padding:11px 12px}
+/* notes list */
+body.phone .psearch{display:flex;gap:8px;padding:4px 12px 8px;background:var(--panel)}
+body.phone .psearch input{flex:1;min-width:0;background:var(--bg);border-radius:10px;-webkit-appearance:none;appearance:none}
+body.phone .pfilt{position:relative;background:var(--chip);border:none;border-radius:10px;width:46px;height:42px;display:flex;align-items:center;justify-content:center;color:var(--ink);flex:none}
+body.phone .pfilt.on{background:var(--accent);color:#fff}
+body.phone .pfilt b{position:absolute;top:-4px;right:-4px;background:var(--badge);color:#fff;border-radius:99px;font-size:11.5px;min-width:19px;line-height:19px;border:none}
+body.phone .plhead{display:flex;align-items:center;gap:10px;padding:2px 12px 8px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+body.phone .plhead #lib-count{white-space:nowrap}
+body.phone .plhead select{border:none;background:none;color:var(--accent);font-weight:600;text-align:right;font-size:16px;padding:0 4px}
+body.phone #pwords:empty{display:none}
+body.phone #pwords{display:flex;align-items:center;gap:8px;background:#f4efe7;border-bottom:1px solid var(--line);padding:4px 6px 4px 14px;font-size:14px;line-height:1.35}
+body.phone #pwords>span{flex:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.phone .listcol{max-width:none;flex:1 1 auto;border:none}
+body.phone .groupbar{padding-bottom:0;border-bottom:6px solid #f4efe7;font-size:12.5px}
+body.phone .nrow{padding:13px 15px;border-top:none;border-right:none}
+body.phone .nrow .r1{font-size:13.5px}
+body.phone .nrow .r2{font-size:16.5px;-webkit-line-clamp:3}
+body.phone .nrow .tg{font-size:12.5px;padding:3px 9px}
+body.phone .nrow.on{background:none;border-left-color:transparent}
+/* filters fill the screen */
+body.phone .fpop{position:fixed;inset:0;top:var(--vv-offset,0px);bottom:auto;height:var(--app-h,100%);max-width:none;max-height:none;border:none;border-radius:0;padding:0 16px calc(24px + env(safe-area-inset-bottom));z-index:90}
+body.phone .fpop>.row:first-child{position:sticky;top:0;background:var(--panel);z-index:1;padding:calc(6px + env(safe-area-inset-top)) 0 6px}
+body.phone .fpop>.row:first-child b{font-family:var(--serif);font-size:20px}
+body.phone .grp>summary{padding:14px 2px;font-size:13px}
+body.phone .grp .gi{gap:8px}
+body.phone .grp select{width:100%}
+body.phone .fwords{font-size:16px}
+body.phone .fmatch{font-size:15px}
+body.phone .seg2 button{min-height:42px;font-size:15px}
+body.phone #lib-tag-in{width:100%!important}
+/* one note */
+body.phone .detail{z-index:40;background:var(--panel)}
+body.phone .pnhead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;flex:0 0 auto;padding:calc(2px + env(safe-area-inset-top)) 6px 0}
+body.phone .pnhead>:first-child{justify-content:flex-start;justify-self:start}
+body.phone .pnhead>:last-child{justify-self:end}
+body.phone .pnhead .mid{display:flex;align-items:center;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+body.phone #p-save{font-size:14px;color:var(--muted);white-space:nowrap}
+body.phone #p-save.warn{color:var(--danger);font-weight:600}
+body.phone .pdone,body.phone #p-save{display:none}
+body.phone.typing .pdone,body.phone.typing #p-save,body.phone #p-save.warn{display:inline-flex}
+body.phone.typing .pnhead .step,body.phone.typing .pnhead .pmore,body.phone .mid:has(#p-save.warn) .step,body.phone.typing #p-cite,body.phone.typing #p-seg{display:none}
+body.phone #p-cite{background:none;border:none;text-align:left;font-family:var(--serif);font-size:15px;line-height:1.35;color:var(--ink);padding:2px 16px 10px;flex:0 0 auto;display:block;width:100%}
+body.phone #p-cite>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.phone #p-seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--chip);border-radius:10px;padding:3px;margin:0 12px 8px;flex:0 0 auto}
+body.phone #p-seg button{border:none;background:none;border-radius:8px;min-height:40px;font-size:14.5px;font-weight:600;color:var(--ink);padding:0 2px}
+body.phone #p-seg button.on{background:#fff;box-shadow:0 1px 3px rgba(60,48,32,.2)}
+body.phone .v2panes{padding:0;gap:0;flex-direction:column}
+body.phone .v2pane{display:none!important;border:none;border-radius:0;border-top:1px solid var(--line)}
+body.phone .v2pane .pane-head{display:none;order:2;flex-wrap:nowrap;overflow-x:auto;border-radius:0;border:none;border-top:1px solid var(--line);padding:5px 8px;gap:6px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+body.phone .v2pane .pane-head .ttl,body.phone #ph-btn{display:none}
+body.phone .v2pane .pane-head .tbtn{flex:none}
+body.phone.typing .v2pane:focus-within .pane-head{display:flex}
+body.phone .rte{outline:none!important;padding:14px 18px 40px;font-size:18px}
+body.phone[data-ptab=q] .qpane,body.phone[data-ptab=n] #notes-pane,body.phone[data-ptab=photo] #ph-pane{display:flex!important}
+body.phone[data-ptab=photo] #ph-pane.read+.qx,body.phone[data-ptab=photo].pread .qpane{display:flex!important;order:2;flex:1 1 46%}
+body.phone[data-ptab=photo].pread #ph-pane{flex:1 1 54%}
+body.phone[data-ptab=det] .v2panes{display:none}
+body.phone .dpanel{display:none;position:static;width:auto;box-shadow:none;border:none;border-top:1px solid var(--line);flex:1;z-index:auto}
+body.phone[data-ptab=det] .dpanel{display:flex}
+body.phone .dpanel .dhd{display:none}
+body.phone .dpanel .dsc{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+body.phone .blk{padding:12px 16px}
+body.phone .blk .bh .lbl{font-size:12.5px}
+body.phone .blk .bh .add{min-width:44px;height:40px;font-size:17px;border-radius:9px;padding:0 12px;color:var(--accent)}
+body.phone .blk .vals{gap:8px}
+body.phone .blk .dcite{font-size:16px}
+body.phone .blk .edit .row input,body.phone .blk .edit .row select{flex:1 1 60px;min-width:0}
+/* photo */
+body.phone #ph-pane{background:#efeae1}
+body.phone #ph-pane>.pane-head{display:none!important}
+body.phone .ph-nav{padding:6px 10px;background:var(--panel)}
+body.phone .ph-view{order:1;border-radius:0}
+body.phone .ph-empty>*{display:none}
+body.phone .ph-empty>.pempty{display:block;font-size:16px;line-height:1.45}
+body.phone .ph-bar{order:2;background:var(--panel);border:none;border-top:1px solid var(--line);padding:8px 12px 0}
+body.phone .ph-bar .btn{flex:1 1 40%}
+body.phone .ph-bar .ph-msg{flex:1 0 100%;order:-1;font-size:14px;line-height:1.35}
+body.phone .ph-bar [data-a=clear]{display:none!important}
+body.phone .ph-old{font-size:14px;min-height:34px}
+body.phone .ph-old input{width:20px;height:20px}
+body.phone .one .ph-nav,body.phone.pread .ph-old{display:none!important}
+body.phone.pread .ph-bar{flex-wrap:nowrap}
+body.phone.pread .ph-bar .ph-msg{flex:1 1 auto;order:0;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.phone.pread .ph-bar .btn{flex:none;order:1}
+.pph{display:none}
+body.phone .pph{display:flex;gap:8px;order:3;background:var(--panel);padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+body.phone .pph .btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+body.phone .pph .btn.ic{flex:0 0 46px;padding:0}
+body.phone.pread .pph{padding-bottom:8px}
+body.phone.typing .ph-bar,body.phone.typing .pph,body.phone.typing .ph-nav{display:none!important}
+body.phone .ph-sel i{width:38px;height:38px;margin:-19px}
+body.phone .ph-sel i::after{inset:12px}
+/* full-screen sheets and the action menu */
+#psheet{position:fixed;left:0;right:0;top:var(--vv-offset,0px);height:var(--app-h,100%);z-index:72;background:var(--bg);display:flex;flex-direction:column}
+#psheet .sh{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:var(--panel);border-bottom:1px solid var(--line);padding:calc(3px + env(safe-area-inset-top)) 8px 3px;font-size:17px;flex:none}
+#psheet .sh .ph-ib{justify-self:start}
+#psheet .sb{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px 24px}
+#psheet .sf{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom));display:grid;gap:10px;background:var(--panel);border-top:1px solid var(--line)}
+#psheet .sf .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#psheet .btn{display:flex;align-items:center;justify-content:center;gap:8px}
+#psheet .btn.big{min-height:52px;font-size:17px}
+#psheet label{font-size:13px;margin:14px 0 6px}
+#psheet .fld{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:16px;line-height:1.35;color:var(--ink);min-height:50px}
+#psheet .fld>span{flex:1;min-width:0;overflow-wrap:anywhere}
+#psheet .grpl{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 2px 6px}
+.pwk{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line);padding:12px 2px;font-size:16px;line-height:1.35;color:var(--ink)}
+.pwk>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.pwk .t{font-family:var(--serif);font-style:italic;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pwk .m{font-size:13.5px;color:var(--muted)}
+.pwk .pi{color:var(--muted);width:18px;height:18px}
+#pmenu{position:fixed;inset:0;z-index:74;background:rgba(40,32,22,.45);display:flex;flex-direction:column;justify-content:flex-end}
+#pmenu>div{background:var(--panel);border-radius:16px 16px 0 0;padding:8px 10px calc(12px + env(safe-area-inset-bottom))}
+#pmenu button{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line);min-height:50px;font-size:17px;padding:0 10px;color:var(--ink)}
+#pmenu button:last-child{border:none;text-align:center;color:var(--accent);font-weight:600}
+#pmenu button.dgr{color:var(--danger)}
+/* works, authors, settings, windows */
+body.phone.v2 #view-works,body.phone.v2 #view-people,body.phone.v2 #view-settings{padding:4px 16px 24px;overflow-x:hidden}
+body.phone #view-people>.row:first-child,body.phone #view-settings>h2,body.phone .pskip{display:none}
+body.phone #view-works>.psearch{margin:0 -16px;padding:4px 16px 8px;position:sticky;top:-4px;z-index:3}
+body.phone #view-works .plhead{margin:0 -16px;padding:4px 14px}
+body.phone .list-item{padding:13px 14px;font-size:16px}
+body.phone #modal-bg{padding:0;background:var(--panel);-webkit-overflow-scrolling:touch}
+body.phone #modal{border-radius:0;max-width:none;min-height:100%;padding:calc(14px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
+body.phone #modal .fieldcol{flex:1 1 42%}
+body.phone #modal .fieldcol input,body.phone #modal .fieldcol select{width:100%!important}
+body.phone #modal .row>input{flex:1 1 42%;width:auto!important}
+body.phone #modal>.row:last-child{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);margin:14px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));z-index:2}
+body.phone #modal>.row:last-child .btn{flex:1}
+body.phone.v2 #app,#psheet{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+body.phone .plhead>span[style]{display:none}
+body.phone .plhead select{margin-left:auto}
+body.phone #view-settings .set-section *{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+body.phone .detail{position:absolute;inset:0}
+body.phone.stack-list .detail,body.phone.stack-detail .listcol{display:none}
+body.phone #view-settings .set-section :is(.row,span,label){min-width:0}
 </style>
 </head>
 <body>
@@ -535,6 +697,11 @@ document.addEventListener('focusout',e=>{
   if(e.target&&e.target.closest&&e.target.closest('.rte'))setTimeout(syncViewportOffset,300);
 });
 
+/* Is this device a phone? Judged by its screen, not the window, so an iPad in a narrow split view and a
+   narrow window on a Mac are never treated as one. Checked again on resize for phones that unfold. */
+const isPhone=()=>Math.min(screen.width,screen.height)<=500;
+let PHONE=isPhone();document.body.classList.toggle('phone',PHONE);
+addEventListener('resize',()=>{if(isPhone()===PHONE)return;PHONE=!PHONE;document.body.classList.toggle('phone',PHONE);if(PHONE)pInit();if(document.body.classList.contains('v2'))nav(activeView()||'notes')});
 function boot(){
   syncAppbarHeight();
   const url=localStorage.getItem('nob_url'), key=localStorage.getItem('nob_key');
@@ -1510,6 +1677,7 @@ function nav(v){
   if(v==='editor'||v==='library')v='notes';
   document.querySelectorAll('#appbar nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   ['notes','works','people','settings'].forEach(x=>$('view-'+x).classList.toggle('hidden',x!==v));
+  if(PHONE)pNav(v);
   const noteOnly=(v==='notes');
   ['save-status','btn-samebook'].forEach(id=>{const e=$(id);if(e)e.style.display=noteOnly?'':'none'});
   if(v==='notes')renderNotes();
@@ -1729,6 +1897,7 @@ function refreshCite(){
   const w=W(CUR.work_id);
   const c=w?citeWork(w,{form:'note',locators:CUR.locators,chapter_title:CUR.chapter_title,chapter_author:CUR.chapter_author}):{html:'<span class="muted">No work selected.</span>'};
   const el=$('cite-preview');if(el)el.innerHTML=c.html;
+  if(PHONE)pCite();
   scheduleSave();
 }
 function pickAuthor(pid){syncPanes();CUR._authorSel=pid||null;if(pid){const wks=DB.works.filter(x=>DB.wc.some(c=>c.work_id===x.id&&c.person_id===pid));if(!wks.some(x=>x.id===CUR.work_id))CUR.work_id=wks.length===1?wks[0].id:null}renderEditor()}
@@ -1812,7 +1981,7 @@ async function deleteNote(){
   if(!confirm('Delete this note permanently?'))return;
   const{error}=await sb.from('notes').delete().eq('id',CUR.id);
   if(error){toast(error.message);return}
-  DB.notes=DB.notes.filter(n=>n.id!==CUR.id);newNote();toast('Deleted');
+  DB.notes=DB.notes.filter(n=>n.id!==CUR.id);if(PHONE)pDeleted();else newNote();toast('Deleted');
 }
 
 /* ================= work modal (create/edit, parser, lookup) ================= */
@@ -2068,7 +2237,7 @@ function renderWorkModal(){
 function addRole(role,name){name=(name||'').trim();if(!name)return;const el=$('role-in-'+role);if(el)el.value='';
   if(isNotAName(name)){toast('\u201cet al.\u201d isn\u2019t a person \u2014 add each author by name, or just the first');renderWorkModal();return}
   if(!MW['_'+role+'s'].includes(name))MW['_'+role+'s'].push(name);renderWorkModal();const e2=$('role-in-'+role);if(e2)e2.focus()}
-function closeModal(){closeAllAC();MODAL_SNAP=null;$('modal-bg').classList.add('hidden')}
+function closeModal(){PNW=null;closeAllAC();MODAL_SNAP=null;$('modal-bg').classList.add('hidden')}
 /* A click outside a dialog used to close it outright, silently discarding a half-entered work.
    Now a work or person dialog with unsaved changes asks first; anything else closes as before. */
 let MODAL_SNAP=null;   // {kind, json} taken when a work/person dialog opens
@@ -2652,8 +2821,9 @@ async function saveWork(){
   /* Only a NEW work created from the note editor is attached to the open note. Previously any
      save — editing a work from the Works tab, or via bulk "edit shared work" — reassigned
      whichever note happened to be open, and never saved that change either. */
-  if(CUR&&!MW.id&&activeView()==='notes'){CUR.work_id=wid;scheduleSave()}
-  MW=null;closeModal();toast('Work saved');refreshActiveView();
+  const pn=PHONE&&PNW;   // on the phone, a book made while adding a note belongs to that note, not the open one
+  if(CUR&&!MW.id&&activeView()==='notes'&&!pn){CUR.work_id=wid;scheduleSave()}
+  MW=null;closeModal();toast('Work saved');refreshActiveView();if(pn)pWorkSaved(pn,wid);
 }
 async function deleteWork(){
   const n=DB.notes.filter(x=>x.work_id===MW.id).length;
@@ -3061,7 +3231,8 @@ function renderNotes(){
   saveLibState();closeAllAC();
   const host=$('view-notes');if(!host)return;
   const _lr=$('lib-results');const _scroll=_lr?_lr.scrollTop:0;   // survive the rebuild
-  host.innerHTML=
+  const _fp=PHONE&&$('filters-pop'),_fs=_fp?_fp.scrollTop:0;
+  host.innerHTML=PHONE?pNotesHtml():
     toolRowHtml()+
     '<div class="notesbody">'+
       (UI.listHidden?'<button class="strip l" onclick="toggleList()" title="Show the results list"><div class="ico">»</div><span class="n" id="strip-count"></span><span class="vlabel">Results</span></button>':listColHtml())+
@@ -3080,9 +3251,10 @@ function renderNotes(){
   phAttach();
   paneSearchHits();
   renderNotesList(_scroll);
-  if(!UI.detHidden)wireDetPanel();
+  if(PHONE||!UI.detHidden)wireDetPanel();
   const lt=$('lib-tag-in');if(lt)makeAutocomplete(lt,allTags,{onEnter:v=>{libTag(v);lt.value=''}});
   updateSaveStatus();
+  if(PHONE){pAfter();if(_fs)$('filters-pop').scrollTop=_fs}
 }
 
 function toolRowHtml(){
@@ -3196,6 +3368,7 @@ function renderNotesList(keepScroll){
   const host=$('lib-results');
   const cnt=$('lib-count');if(cnt)cnt.innerHTML=`${DB.notes.length} notes · <b>${rs.length} shown</b>`;
   const fw=$('fwords');if(fw)fw.innerHTML=fwordsHtml(rs.length);
+  if(PHONE)pListHead(rs.length);
   const sc=$('strip-count');if(sc)sc.textContent=rs.length;
   if(!host)return;
   let out='',lastW='\u0000';const dated=!['author','title','year','page','pagenum'].includes(LIB.sort),tagsOf=n=>[...(n.tags||[])].sort((a,b)=>LIB.tags.includes(b)-LIB.tags.includes(a));   // the tags filtered for come first
@@ -3356,8 +3529,8 @@ function detPanelHtml(){
         ${secHead('cite','Citation','','Change author, work or part title')}
         <div class="dcite" id="cite-preview">${c.html}${surrogate?' <span class="badge">'+esc(w.source_status)+'</span>':''}</div>
         <div class="vals" style="margin-top:8px">
-          <button class="btn sm gho" onclick="copyCur('cite')">Cite</button>
-          <button class="btn sm gho" onclick="copyCur('bib')">Biblio</button>
+          <button class="btn sm gho" onclick="copyCur('cite')">${PHONE?'Copy footnote':'Cite'}</button>
+          <button class="btn sm gho" onclick="copyCur('bib')">${PHONE?'Copy entry':'Biblio'}</button>
         </div>
         ${O.cite?`<div class="edit open">
           <label>Author</label>
@@ -3427,10 +3600,10 @@ function detPanelHtml(){
 function toggleList(){UI.listHidden=!UI.listHidden;saveUI();renderNotes()}
 function toggleDet(){UI.detHidden=!UI.detHidden;saveUI();renderNotes()}
 function toggleFocus(){const f=UI.listHidden&&UI.detHidden;UI.listHidden=!f;UI.detHidden=!f;saveUI();renderNotes()}
-function showList(){document.body.classList.remove('stack-detail');document.body.classList.add('stack-list')}
-function showDetail(){document.body.classList.remove('stack-list');document.body.classList.add('stack-detail')}
+function showList(){document.body.classList.remove('stack-detail');document.body.classList.add('stack-list');if(PHONE)pToList()}
+function showDetail(){if(PHONE)pOpenDetail();document.body.classList.remove('stack-list');document.body.classList.add('stack-detail');if(PHONE)pSync()}
 function refreshPager(){const rs=libResults(),i=curIndex(rs);const el=document.querySelector('.pager .pos');
-  if(el)el.textContent=(i>=0?(i+1):'–')+' / '+rs.length}
+  if(el)el.textContent=(i>=0?(i+1):'–')+' / '+rs.length;if(PHONE)pPos()}
 async function openNote(id){await flushSave();const n=DB.notes.find(x=>x.id===id);if(!n)return;
   CUR=JSON.parse(JSON.stringify(n));showDetail();renderNotes()}
 async function stepNote(d){
@@ -3455,6 +3628,7 @@ async function duplicateNote(){
 /* ---- save status: autosave is the mechanism, this is the honest report of it ---- */
 let SAVE_STATE='saved';
 function updateSaveStatus(){
+  if(PHONE)pSave();
   const el=$('save-status');if(!el)return;
   el.className='savestate'+(SAVE_STATE==='error'?' warn':'');
   el.textContent=SAVE_STATE==='saving'?'Saving…':SAVE_STATE==='dirty'?'Unsaved…':
@@ -3969,7 +4143,9 @@ function phBuild(){
     if(!moved){if(b&&!g&&(f[0]<b[0]||f[0]>b[2]||f[1]<b[1]||f[1]>b[3]))phClear();return}
     if(b&&(b[2]-b[0]<50||b[3]-b[1]<15)){PH.box=had;PH.look=wasLook;phBox();phState();return}   // a slip of the mouse: keep the box as it was
     phBox();phState();phMsg(PH.box?(phAgain()?'Press “Undo insert” first if this replaces what you just added, then “Read into quote”.':'Press “Read into quote”. Drag the edges to adjust the box, or click outside it to remove it.'):phHint())};
+  if(PHONE)d.addEventListener('ph-stopdraw',()=>{if(!from)return;PH.box=had;PH.look=wasLook;from=grip=null;phBox();phState()});
   stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
+  if(PHONE)pPhoto(d);
 }
 const PH_HINT='Drag a box around the text you want, or press “Read whole page”.';
 // the open page's own text can be copied: a typeset PDF page, not turned, and not switched off by hand
@@ -3991,7 +4167,7 @@ function phState(){const has=!!PH.url;
   {const go=has&&!PH.busy&&(!PH.box||(PH.pdf&&PH.look)),two=phSpread();phq('[data-a=page]').style.display=go&&!two?'':'none';['pageL','pageR'].forEach(a=>phq(`[data-a=${a}]`).style.display=go&&two?'':'none')}
   phq('.ph-pg input').disabled=PH.busy;
   phq('[data-a=clear]').style.display=PH.box&&!PH.busy?'':'none';phq('.ph-sel').classList.toggle('busy',PH.busy);
-  phq('[data-a=undo]').style.display=PH.undo&&PH.undo.target===CUR&&!PH.busy?'':'none'}
+  phq('[data-a=undo]').style.display=PH.undo&&PH.undo.target===CUR&&!PH.busy?'':'none';if(PHONE)pPhState()}
 // the zoom at which the whole photo is in view (1 = as wide as the pane)
 function phMin(){const v=phq('.ph-view'),i=phq('img');return i.naturalWidth&&v.clientHeight?Math.min(1,v.clientHeight/(v.clientWidth*i.naturalHeight/i.naturalWidth)):1}
 function phZoom(z,keep=true){z=Math.max(phMin(),Math.min(6,z));const v=phq('.ph-view'),k=z/PH.zoom,cx=v.scrollLeft+v.clientWidth/2,cy=v.scrollTop+v.clientHeight/2;
@@ -4222,6 +4398,7 @@ async function phRead(whole,side){
     if(whole===true){area=await PhotoText.page(PH.url,i.naturalWidth,i.naturalHeight,side);if(job!==PH.job){PH.busy=false;phState();phMsg(phHint());return}
       if(!area){PH.busy=false;phState();phMsg('NOB couldn’t find a page of text here. If the photo is sideways, turn it with ↻. Otherwise, drag a box around the text.');return}
       PH.box=area.slice(0,4);phBox()}
+    if(PHONE&&whole!==true){const b=await pTrimBox(area,i.naturalWidth,i.naturalHeight);if(job===PH.job){PH.box=area=b;phBox()}}
     const html=await PhotoText.read(PH.url,area,i.naturalWidth,i.naturalHeight,(a,b)=>{if(job===PH.job)phMsg(`Reading line ${a} of ${b}…`)},early);
     if(job!==PH.job)phMsg(phHint());   // pane was closed: drop the result
     else if(CUR!==target){PH.busy=false;phState();phMsg('You moved to a different note, so nothing was added. Press “Read into quote” to add it to this one.');return}
@@ -4246,12 +4423,13 @@ function phInsert(html,target){
         if(!hy)a.append(' ');a.append(...b.childNodes);b.remove();if(first!==b&&!first.childElementCount)first.remove();mark=last}}
   }
   q.append(...t.childNodes);
-  PH.undo={target,before,after:q.innerHTML};
+  PH.undo={target,before,after:q.innerHTML};if(PHONE)pPageOn();
   dirty=true;scheduleSave();paneSearchHits();
   if(mark&&mark.isConnected)q.scrollTop+=mark.getBoundingClientRect().top-q.getBoundingClientRect().top-14;
 }
 function phUndo(){const u=PH.undo,q=$('rte-q');if(!u||u.target!==CUR)return;
   if(q.innerHTML!==u.after&&!confirm('You’ve changed the quote since the photo text was added. Undo takes those changes out too. Go ahead?'))return;
+  if(u.loc){CUR.locators=u.loc;updateLocRow();PNEXT=CUR}
   q.innerHTML=u.before;PH.undo=null;PH.look=false;dirty=true;scheduleSave();paneSearchHits();phState();phMsg(PH.box?'Removed. Adjust the box and read it again, or click outside it to start over.':'Removed.')}
 function togglePhoto(on){
   PH.open=on===undefined?!PH.open:on;if(!PH.el)phBuild();
@@ -4572,6 +4750,7 @@ function hl(html){
 /* ================= works & people views ================= */
 let WORKS_SORT='author';
 function renderWorks(){
+  if(PHONE)return pWorks();
   const list=[...DB.works];
   if(WORKS_SORT==='author')list.sort((a,b)=>{
     const an=(x=>x?(x.sort_name||x.name):'zzzz')(contribs(a.id,'author')[0]||contribs(a.id,'editor')[0]);
@@ -4638,7 +4817,7 @@ function renderPersonModal(){
   <label>URLs (one per line — bio pages etc.)</label>
   <textarea style="width:100%" rows="2" onchange="MP.urls=this.value.split('\\n').map(s=>s.trim()).filter(Boolean)">${esc((MP.urls||[]).join('\n'))}</textarea>
   <label>Notes</label><textarea style="width:100%" rows="3" onchange="MP.notes=this.value">${esc(stripHtml(MP.notes))}</textarea>
-  ${MP.id?`<label>Merge</label>
+  ${MP.id&&!PHONE?`<label>Merge</label>
   <div class="row"><select id="merge-target" style="flex:1"><option value="">— merge this author into… —</option>
     ${DB.people.filter(x=>x.id!==MP.id).map(x=>`<option value="${x.id}">${esc(invertName(x))}</option>`).join('')}</select>
     <button class="btn sm sec" onclick="doMergeFromModal()">Merge</button></div>
@@ -4879,8 +5058,189 @@ async function deletePerson(){
 </script>
 
 <script>
+/* ================= iPhone layout (v2.26) =================
+   Same data, same saving, same photo reader; only the arrangement differs. Everything here runs only
+   when PHONE is true. One screen at a time: a list, or one note with four tabs, with sheets over them. */
+let PTAB='q',PADD=null,PNW=null,PCB=null,PNEXT=null,PWQ='';
+const PI={
+  back:'<path d="M15 5l-7 7 7 7"/>',go:'<path d="M9 5l7 7-7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',
+  cam:'<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.8"/>',pics:'<path d="M3 5h18v14H3z"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9" r="1.5"/>',
+  turn:'<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>',filt:'<path d="M4 6h16M7 12h10M10 18h4"/>',
+  notes:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',works:'<path d="M5 4h5v16H5zM10 4h4v16h-4zM14.5 5l3.6-.9 3.4 15-3.6.9z"/>',
+  people:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'};
+const pI=k=>`<svg class="pi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PI[k]}</svg>`;
+function pInit(){
+  if($('ptop'))return;
+  const t=document.createElement('div');t.id='ptop';$('main').before(t);
+  const b=document.createElement('div');b.id='ptabs';$('main').after(b);
+  const tab=(v,ic,l)=>`<button data-v="${v}" onclick="showList();nav('${v}')">${pI(ic)}${l}</button>`;
+  b.innerHTML=tab('notes','notes','Notes')+tab('works','works','Works')+`<button class="shoot" onclick="pAdd()" aria-label="Add a note"><span>${pI('cam')}</span></button>`+tab('people','people','Authors')+tab('settings','more','More');
+  [['pcam','image/*',true],['plib','image/*,.heic,.heif,.pdf,application/pdf',false]].forEach(([id,acc,cam])=>{
+    const i=document.createElement('input');i.type='file';i.id=id;i.accept=acc;i.hidden=true;if(cam)i.setAttribute('capture','environment');else i.multiple=true;
+    i.onchange=()=>{const f=[...i.files];i.value='';if(f.length&&PCB)PCB(f)};document.body.append(i)});
+  document.addEventListener('focusin',e=>{document.body.classList.toggle('typing',!!e.target.closest('.rte'))});
+  document.addEventListener('focusout',()=>setTimeout(()=>{const a=document.activeElement;if(!a||!a.closest('.rte'))document.body.classList.remove('typing')},60));
+  const kb=()=>{const v=window.visualViewport;document.body.classList.toggle('kb',!!v&&v.height<window.innerHeight-120)};if(window.visualViewport)visualViewport.addEventListener('resize',kb);
+  addEventListener('popstate',()=>{if(!PHONE)return;if($('pmenu'))$('pmenu').remove();else if($('psheet'))pShut(true);else if(pInNote())showList();pSync()});
+  // swipe across the text for the next or previous note
+  let s=null;
+  document.addEventListener('touchstart',e=>{const t=e.touches[0];s=PHONE&&e.touches.length===1&&!document.body.classList.contains('typing')&&e.target.closest('#rte-q,#rte-n')&&PTAB!=='photo'&&t.clientX>28&&t.clientX<innerWidth-28?{x:t.clientX,y:t.clientY,t:Date.now()}:null},{passive:true});
+  document.addEventListener('touchend',e=>{if(!s)return;const t=e.changedTouches[0],dx=t.clientX-s.x,dy=t.clientY-s.y,q=Date.now()-s.t;s=null;
+    if(Math.abs(dx)>70&&Math.abs(dy)<45&&q<600&&getSelection().isCollapsed)stepNote(dx<0?1:-1)},{passive:true});
+}
+/* The phone's own back gesture steps out of a note or sheet instead of leaving NOB: while either is
+   open there is exactly one extra entry in the browser's history. */
+const pInNote=()=>document.body.classList.contains('stack-detail')&&document.body.classList.contains('pv-notes');
+function pSync(){const open=!!$('psheet')||!!$('pmenu')||pInNote(),has=!!(history.state&&history.state.nobp);
+  if(open&&!has)history.pushState({nobp:1},'');else if(!open&&has)history.back()}
+function pNav(v){
+  ['notes','works','people','settings'].forEach(x=>document.body.classList.toggle('pv-'+x,x===v));
+  document.querySelectorAll('#ptabs [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  const add={notes:['pAdd()','Add a note'],works:['pNewWork(\'works\')','Add a work'],people:['openPersonModal(null)','Add a person']}[v];
+  $('ptop').innerHTML=`<span>${{notes:'Notes on Books',works:'Works',people:'Authors',settings:'More'}[v]}</span>`+(add?`<button onclick="${add[0]}" aria-label="${add[1]}">${pI('plus')}</button>`:'');
+  pSync();
+}
+/* ---- the notes screen: list, and one note ---- */
+function pNotesHtml(){
+  const fc=activeFilterCount()-(LIB.q.trim()?1:0);
+  return `<div class="popwrap"><div class="psearch"><input id="lib-q" type="search" enterkeyhint="search" placeholder="Search quotes, notes, works" value="${esc(LIB.q)}" oninput="LIB.q=this.value;renderNotesList();refreshPager();paneSearchHits()" onkeydown="if(event.key==='Enter')this.blur()">
+      <button class="pfilt ${fc?'on':''}" onclick="toggleFilters()" aria-label="Filters">${pI('filt')}${fc?`<b>${fc}</b>`:''}</button></div>${filtersPopHtml()}</div>
+    <div class="notesbody"><div class="listcol"><div class="plhead"><span id="lib-count"></span><span style="flex:1"></span>${sortSelHtml().replace(/Date added, (n|o)/g,(_,c)=>c.toUpperCase())}</div><div id="pwords"></div><div class="listscroll" id="lib-results"></div></div>
+    <div class="detail">
+      <div class="pnhead"><button class="ph-ib" onclick="showList()">${pI('back')}Notes</button>
+        <span class="mid"><button class="ph-ib step" onclick="stepNote(-1)" aria-label="Previous note">${pI('back')}</button><span class="step" id="p-pos"></span><button class="ph-ib step" onclick="stepNote(1)" aria-label="Next note">${pI('go')}</button><span id="p-save"></span></span>
+        <span><button class="ph-ib pmore" onclick="pMenu()" aria-label="More actions">${pI('more')}</button><button class="ph-ib pdone" onclick="document.activeElement.blur()">Done</button></span></div>
+      <button id="p-cite" onclick="pCiteTap()"></button>
+      <div id="p-seg">${[['q','Quote'],['n','My notes'],['photo','Photo'],['det','Details']].map(([k,l])=>`<button data-k="${k}" onclick="pTab('${k}')">${l}</button>`).join('')}</div>
+      ${panesHtml().replace('class="v2pane"','class="v2pane qpane"')}${detPanelHtml()}
+    </div></div>`;
+}
+function pAfter(){pCite();pPos();pTab(PTAB,true)}
+function pListHead(n){
+  const c=$('lib-count');if(c)c.textContent=n===DB.notes.length?`${n} notes`:`${n} of ${DB.notes.length}`;
+  const w=$('pwords'),P=libWords();if(w)w.innerHTML=P.length?`<span>Notes ${P.map(esc).join(LIB.grpAny?' or ':' and ')}</span><button class="ph-ib" onclick="clearLib()">Clear</button>`:'';
+}
+function pPos(){const e=$('p-pos');if(!e)return;const rs=libResults(),i=curIndex(rs);e.textContent=i>=0?`${i+1} of ${rs.length}`:'New note';document.querySelectorAll('.pnhead button.step').forEach(b=>b.disabled=i<0||rs.length<2)}
+// author, short title and page: enough to know the note by. The full citation is under Details.
+function pCite(){const e=$('p-cite');if(!e||!CUR)return;const w=W(CUR.work_id);if(!w){e.innerHTML='<span><b style="color:var(--accent)">No book yet. Tap to choose one.</b></span>';return}
+  const a=contribs(w.id,'author')[0]||contribs(w.id,'editor')[0],loc=locatorStr(CUR.locators);let t=w.title.split(/[:;.]\s/)[0];if(t.length>70)t=t.slice(0,70).replace(/\s+\S*$/,'')+'…';
+  e.innerHTML=`<span>${a?esc(lastName(a))+', ':''}<i>${esc(t)}</i>${loc?', '+esc(loc):''}</span>`}
+function pCiteTap(){if(CUR.work_id)pTab('det');else pPick(w=>{pShut();pickWork(w)})}
+function pSave(){const e=$('p-save');if(!e)return;e.className=SAVE_STATE==='error'?'warn':'';e.textContent=SAVE_STATE==='saving'?'Saving…':SAVE_STATE==='dirty'?'':SAVE_STATE==='error'?'Not saved':'Saved ✓'}
+function pTab(k,quiet){
+  PTAB=k;document.body.dataset.ptab=k;document.querySelectorAll('#p-seg button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+  if(!quiet&&document.activeElement&&document.activeElement.closest('.rte'))document.activeElement.blur();
+  if(k==='photo'&&!PH.open){togglePhoto(true);if(PH.url){phZoom(phMin(),false);phBox()}}
+  if(k==='det')refreshCite0();
+}
+// the citation in Details, without marking the note as changed
+function refreshCite0(){const w=W(CUR.work_id),el=$('cite-preview');if(w&&el)el.innerHTML=citeWork(w,{form:'note',locators:CUR.locators,chapter_title:CUR.chapter_title,chapter_author:CUR.chapter_author}).html}
+function pOpenDetail(){   // a different note is about to be shown
+  if(!pInNote()||PTAB==='photo')PTAB='q';PNEXT=null;
+  if(PH.open)togglePhoto(false);if(PH.el&&PH.url&&!PH.busy){PH.box=null;PH.look=false;phBox();phState()}
+}
+function pToList(){document.body.classList.remove('typing');if(PH.open)togglePhoto(false);flushSave().then(()=>{if($('lib-results'))renderNotesList()});pSync()}
+function pMenu(){
+  const m=document.createElement('div');m.id='pmenu';const has=!!stripHtml(CUR.quote_html||'').trim();syncPanes();
+  const b=(l,f,c)=>`<button ${c?`class="${c}"`:''} data-f="${f}">${l}</button>`;
+  m.innerHTML='<div>'+(CUR.work_id?(has?b('Copy quote and citation',"copyCur('quote_cite')"):'')+b('Copy footnote',"copyCur('cite')")+b('Copy bibliography entry',"copyCur('bib')")+b('Add another note from this book','pAdd(CUR.work_id)'):'')+
+    b('Duplicate this note','duplicateNote()')+b('Save now','saveNote()')+b('Delete note','deleteNote()','dgr')+b('Cancel','')+'</div>';
+  const F={"copyCur('quote_cite')":()=>copyCur('quote_cite'),"copyCur('cite')":()=>copyCur('cite'),"copyCur('bib')":()=>copyCur('bib'),'pAdd(CUR.work_id)':()=>pAdd(CUR.work_id),'duplicateNote()':duplicateNote,'saveNote()':()=>saveNote(),'deleteNote()':deleteNote};
+  m.onclick=e=>{const x=e.target.closest('button');if(!x&&e.target!==m)return;m.remove();const f=x&&F[x.dataset.f];if(f)f();pSync()};
+  document.body.append(m);pSync();
+}
+/* ---- sheets ---- */
+function pSheet(title,body,foot,left){let s=$('psheet');if(!s){s=document.createElement('div');s.id='psheet';document.body.append(s)}
+  s.innerHTML=`<div class="sh"><button class="ph-ib" id="ps-back">${left||'Cancel'}</button><b>${title}</b><span></span></div><div class="sb">${body}</div>${foot?`<div class="sf">${foot}</div>`:''}`;
+  $('ps-back').onclick=()=>pShut();pSync();return s}
+function pShut(quiet){const s=$('psheet');if(s)s.remove();if(!quiet)pSync()}
+const pWho=w=>{const a=contribs(w.id,'author'),e=contribs(w.id,'editor');return a.length?a.map(p=>p.name).join(', '):e.map(p=>p.name).join(', ')+(e.length?' (ed.)':'')};
+const pCount=id=>DB.notes.filter(n=>n.work_id===id).length;
+const pRow=(w,f)=>`<button class="pwk" onclick="${f}('${w.id}')"><span><b>${esc(pWho(w)||'No author')}</b><span class="t">${esc(w.title)}</span><span class="m">${[w.pub&&w.pub.year?esc(w.pub.year):'',pCount(w.id)+' note'+(pCount(w.id)===1?'':'s')].filter(Boolean).join(' · ')}</span></span>${pI('go')}</button>`;
+const pFind=q=>{const t=q.toLowerCase().split(/\s+/).filter(Boolean);return w=>{const h=(w.title+' '+pWho(w)).toLowerCase();return t.every(x=>h.includes(x))}};
+const pByAuthor=(a,b)=>{const k=w=>{const p=contribs(w.id,'author')[0]||contribs(w.id,'editor')[0];return p?(p.sort_name||p.name):'zzzz'};return k(a).localeCompare(k(b))||a.title.localeCompare(b.title)};
+function pRecent(){const s=new Set();if(CUR&&CUR.work_id)s.add(CUR.work_id);[...DB.notes].sort((a,b)=>(b.date_added||'').localeCompare(a.date_added||'')).some(n=>{if(n.work_id&&W(n.work_id))s.add(n.work_id);return s.size>=5});return[...s].map(W).filter(Boolean)}
+// choose a book
+let PPICK=null;
+function pPick(cb,back){PPICK=cb;
+  pSheet('Choose a book',`<input type="search" id="pp-q" style="width:100%" placeholder="Search your works" oninput="pPickList(this.value)"><div id="pp-l"></div>`,`<button class="btn sec big" onclick="pNewWork('pick')">${pI('plus')}New book</button>`,back?pI('back')+'Back':'Cancel');
+  if(back)$('ps-back').onclick=back;pPickList('')}
+function pPickList(q){$('pp-l').innerHTML=q.trim()?(DB.works.filter(pFind(q)).sort(pByAuthor).map(w=>pRow(w,'PPICK')).join('')||'<p class="muted">No work matches. You can add it below.</p>')
+  :`<div class="grpl">Recent</div>${pRecent().map(w=>pRow(w,'PPICK')).join('')}<div class="grpl">All works</div>${[...DB.works].sort(pByAuthor).map(w=>pRow(w,'PPICK')).join('')}`}
+/* ---- add a note: book, page, then camera, photos or keyboard ---- */
+function pAdd(wid){
+  const r=pRecent()[0];PADD={work:wid||(PADD&&W(PADD.work)?PADD.work:r&&r.id)||null,page:''};pAddShow()}
+function pAddShow(){
+  const w=W(PADD.work);
+  pSheet('Add a note',`<label>Book</label><button class="fld" onclick="pAddBook()"><span>${w?`<b>${esc(pWho(w))}</b><br><i>${esc(w.title)}</i>`:'<b style="color:var(--accent)">Choose a book</b>'}</span>${pI('go')}</button>
+    <div style="display:flex;align-items:end;justify-content:space-between"><label for="pa-pg">Page</label><button class="ph-ib" style="font-size:14px;height:36px" onclick="const i=$('pa-pg');i.inputMode=i.inputMode==='numeric'?'text':'numeric';this.textContent=i.inputMode==='numeric'?'Use letters (ix, 12v)':'Use numbers';i.focus()">Use letters (ix, 12v)</button></div><input id="pa-pg" class="fld" inputmode="numeric" enterkeyhint="done" autocomplete="off" value="${esc(PADD.page)}" oninput="PADD.page=this.value" onkeydown="if(event.key==='Enter')this.blur()">
+    <p class="small muted" style="margin:8px 2px">If the passage runs over, start with its first page. NOB adds the next page number when you photograph it.</p>`,
+    `<button class="btn big" onclick="pAddFrom('pcam')">${pI('cam')}Take a photo</button><div class="two"><button class="btn sec" onclick="pAddFrom('plib')">Choose photo</button><button class="btn sec" onclick="pAddType()">Type it</button></div>${PH.url&&PH.list.length?'<button class="btn gho" onclick="pAddSame()">Use the last photo again</button>':''}`);
+}
+function pAddBook(){pPick(w=>{PADD.work=w;pAddShow()},pAddShow)}
+function pAddFrom(id){PCB=async f=>{await pMake('photo');await phOpen(f)};$(id).click()}
+async function pAddType(){await pMake('q');const r=$('rte-q');if(r)r.focus()}
+async function pAddSame(){await pMake('photo')}
+async function pMake(tab){
+  const a=PADD,same=CUR&&CUR.work_id===a.work,pp=same?[...(CUR.purposes||[])]:[];   // as with “+ New (same book)”
+  document.activeElement&&document.activeElement.blur();await flushSave();
+  CUR=blankNote();CUR.work_id=a.work;CUR.purposes=pp;if(a.page.trim())CUR.locators=[{type:'page',value:a.page.trim()}];
+  showDetail();PTAB=tab;pShut(true);nav('notes')}
+/* ---- works ---- */
+function pWorks(){
+  $('view-works').innerHTML=`<div class="psearch"><input type="search" placeholder="Search works and authors" value="${esc(PWQ)}" oninput="PWQ=this.value;pWorksList()"></div>
+    <div class="plhead"><span id="pw-n"></span><span style="flex:1"></span><select aria-label="Sort order" onchange="WORKS_SORT=this.value;pWorksList()"><option value="author" ${WORKS_SORT==='author'?'selected':''}>By author</option><option value="title" ${WORKS_SORT!=='author'?'selected':''}>By title</option></select></div><div id="pw-l"></div>`;pWorksList()}
+function pWorksList(){const L=DB.works.filter(pFind(PWQ)).sort(WORKS_SORT==='author'?pByAuthor:(a,b)=>a.title.localeCompare(b.title));
+  $('pw-n').textContent=`${L.length} work${L.length===1?'':'s'}`;$('pw-l').innerHTML=L.map(w=>pRow(w,'pWork')).join('')||'<p class="muted">No work matches.</p>'}
+function pWork(id){const w=W(id),n=pCount(id);if(!w)return;
+  pSheet('Work',`<div style="font-size:17px;line-height:1.4"><b>${esc(pWho(w)||'No author')}</b><br><i style="font-family:var(--serif)">${esc(w.title)}</i></div>
+    <p class="muted" style="font-family:var(--serif);line-height:1.45">${citeWork(w,{form:'bib'}).html}</p>
+    ${n?`<button class="btn sec big" style="width:100%" onclick="pShut(true);gotoWorkNotes('${id}')">See its ${n} note${n===1?'':'s'}</button>`:'<p class="muted">No notes from this work yet.</p>'}
+    <button class="btn sec big" style="width:100%;margin-top:10px" onclick="pShut();openCiteModal('${id}')">Copy its citation</button>
+    <button class="btn sec big" style="width:100%;margin-top:10px" onclick="pShut();openWorkModal('${id}')">Edit details</button>`,
+    `<button class="btn big" onclick="pAdd('${id}')">${pI('plus')}Add a note</button>`,pI('back')+'Works')}
+function pNewWork(from){openWorkModal(null);PNW=from}
+function pWorkSaved(from,id){if(from==='works')pWork(id);else if(PPICK)PPICK(id)}
+/* ---- photo ---- */
+function pPhoto(d){
+  const b=document.createElement('div');b.className='pph';
+  b.innerHTML=`<button class="btn sec" data-p="cam"></button><button class="btn sec ic" data-p="lib" aria-label="Choose from your photos">${pI('pics')}</button><button class="btn sec ic" data-p="rot" aria-label="Turn the photo">${pI('turn')}</button><button class="btn" data-p="done">Done</button>`;
+  b.onclick=e=>{const x=e.target.closest('[data-p]');if(!x||PH.busy)return;const k=x.dataset.p;
+    if(k==='rot')return phRotate();if(k==='done')return pTab('q');
+    const next=phAgain(),t=CUR;if(k==='cam'&&next&&PH.i+1<PH.list.length){PNEXT=t;return phStep(1)}
+    PCB=f=>{PNEXT=next||PNEXT===t?t:null;phOpen(f)};$(k==='cam'?'pcam':'plib').click()};
+  d.append(b);
+  const m=document.createElement('div');m.className='pempty';m.textContent='Take a photo of the page, or choose one you already have. Photos stay on this phone and aren’t saved with the note.';d.querySelector('.ph-empty').append(m);
+  // two fingers: zoom and move
+  const v=d.querySelector('.ph-view');let z=null;const mid=t=>[(t[0].clientX+t[1].clientX)/2,(t[0].clientY+t[1].clientY)/2],gap=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+  v.addEventListener('touchstart',e=>{if(e.touches.length!==2||!PH.url||PH.busy)return;e.preventDefault();d.dispatchEvent(new Event('ph-stopdraw'));const c=mid(e.touches),r=v.getBoundingClientRect();z={d:gap(e.touches),z:PH.zoom,x:v.scrollLeft+c[0]-r.left,y:v.scrollTop+c[1]-r.top}},{passive:false});
+  v.addEventListener('touchmove',e=>{if(!z||e.touches.length!==2)return;e.preventDefault();const c=mid(e.touches),r=v.getBoundingClientRect();phZoom(z.z*gap(e.touches)/z.d,false);const k=PH.zoom/z.z;v.scrollLeft=z.x*k-(c[0]-r.left);v.scrollTop=z.y*k-(c[1]-r.top)},{passive:false});
+  ['touchend','touchcancel'].forEach(t=>v.addEventListener(t,e=>{if(e.touches.length<2)z=null}));
+}
+function pPhState(){
+  const has=!!PH.url,read=has&&PH.look&&phAgain();document.body.classList.toggle('pread',read);PH.el.classList.toggle('one',PH.list.length<2&&!PH.pdf);const q=k=>phq(`.pph [data-p=${k}]`);if(!q('cam'))return;
+  q('cam').innerHTML=pI('cam')+(read?'Next page':has?'Retake':'Take a photo');q('rot').style.display=has&&!read?'':'none';q('done').style.display=read?'':'none';
+  ['cam','lib','rot','done'].forEach(k=>q(k).disabled=PH.busy);
+}
+/* A box drawn with a finger easily takes in the edge of the facing page, whose letters would be read as
+   part of each line. Bring its sides in to the column of text NOB finds, if that is plainly the one meant. */
+async function pTrimBox(b,w,h){try{const c=await PhotoText.page(PH.url,w,h);if(!c)return b;const x0=Math.max(b[0],c[0]),x1=Math.min(b[2],c[2]),y0=Math.max(b[1],c[1]),y1=Math.min(b[3],c[3]);
+  return x1-x0>.6*(b[2]-b[0])&&x1-x0>.6*(c[2]-c[0])&&y1>y0?[x0,b[1],x1,b[3]]:b}catch(e){return b}}
+// text from the next photographed page went into the same note: “50” becomes “50-51”
+function pPageOn(){
+  if(PNEXT!==CUR)return;PNEXT=null;const L=(CUR.locators||[]).filter(l=>l.type==='page'),l=L[L.length-1],m=l&&String(l.value).trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);if(!m)return;
+  let b=m[2]?+m[2]:+m[1];if(m[2]&&m[2].length<m[1].length)b=+(m[1].slice(0,m[1].length-m[2].length)+m[2]);
+  PH.undo.loc=JSON.parse(JSON.stringify(CUR.locators));l.value=m[1]+'-'+(b+1);updateLocRow();toast('Page is now '+m[1]+'–'+(b+1));
+}
+function pDeleted(){CUR=blankNote();PANE_OWNER=null;showList();renderNotes()}
+function pSettings(){[...document.querySelectorAll('#view-settings .set-section')].forEach(c=>{const h=c.querySelector('h3');if(h&&/^(Tag management|Text cleanup|Scripture references|Library health|Backup)/.test(h.textContent.trim()))c.classList.add('pskip')});
+  const p=document.createElement('p');p.className='small muted';p.textContent='Imports, tag tidying, cleanup rules and backups are on your iPad and Mac.';$('view-settings').append(p)}
+if(PHONE)pInit();
+</script>
+
+<script>
 /* ================= settings ================= */
-function renderSettings(){_renderSettings();renderStyleSample()}
+function renderSettings(){_renderSettings();renderStyleSample();if(PHONE)pSettings()}
 function _renderSettings(){
   const counts=tagCounts();
   const pinned=DB.settings.pinned_tags||[];
@@ -4988,7 +5348,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.25</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.26</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

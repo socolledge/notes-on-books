@@ -637,3 +637,12 @@ session-info tools for full history).
 - `libTests()` holds the matching rules; `libWords()` / `fwordsHtml()` say the filters in words with a count at the top of the panel.
 - Sort menu moved from the toolbar to the results pane (toolbar only while the pane is hidden), with plain labels. Sorting by date added shows each note's date. Notes added at the same moment keep page order. Editing doesn't change the date added.
 - Rows show the tags being filtered for first.
+
+## v2.26 - iPhone layout
+
+- `PHONE` is true only when the device's own screen is at most 500 px on its short side (`isPhone()`), never by window width. It sets `body.phone`. All phone CSS starts with `body.phone` (or styles elements only the phone creates), and all phone code is behind `if(PHONE)`. iPad and Mac were compared element by element with v2.25 (10 screens, 5 sizes): no difference.
+- One screen at a time: a list, or one note with tabs Quote / My notes / Photo / Details (`PTAB`, `pTab`). `pNotesHtml()` replaces the toolbar and columns but keeps every element ID, so saving, tags, scripture and the photo reader are the same code.
+- Adding a note (`pAdd`): book, first page, then camera, photo library or keyboard. A book added on the way (`PNW`, `pWorkSaved`) goes to the new note, never the open one.
+- Photo: `Next page` adds to the same note and extends the page locator (`pPageOn`; undone with Undo insert). Boxes drawn by finger are trimmed to the page's text column (`pTrimBox`). Two fingers zoom.
+- The phone's back gesture leaves a note or sheet first (`pSync`, one history entry).
+- Not on the phone: bulk edit, imports, merging, tag tidying, cleanup rules, library health, backups.
