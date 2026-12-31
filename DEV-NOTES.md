@@ -606,3 +606,13 @@ session-info tools for full history).
 - Tags: `tagName` (first letter capital; reuses an existing tag in any capitalisation), used by every way of adding a tag. `tidyTags` merges old twins; its button shows in Settings only when there is something to tidy.
 - Works list opens sorted by author.
 - Still not read: "Ibid.", a bare "ver. 5", chapter ranges ("Job 38-41" gives Job 38).
+
+## v2.23 - PDFs in the photo pane
+
+- `phOpen` takes a PDF as well as photos. pdf.js 4.10.38 (legacy build, jsDelivr) loads on first use. `pdfOpen` reads the file in slices (`PDFDataRangeTransport`), so a 200 MB scan opens at once. Each page is an item in `PH.list` ({pdf, n, name, size}); `pdfPage` draws it to a PNG, and from there it is an ordinary photo.
+- `pdfScale`: scans are drawn at their own resolution (found from the largest image on the page), typeset pages at about 250 dpi, capped at 16 megapixels.
+- A page number box replaces the photo menu; the last page of each PDF is kept in localStorage `nob_pdf`, pages already read in `nob_photos` (key ends in |p<n>).
+- `phSpread` (PDF page wider than tall): "Read left page" / "Read right page" instead of "Read whole page"; `findPage(..., side)` looks only at that half. In a PDF these stay available after a reading, so the next page can follow on.
+- `trimEarly`: a whole early page leaves out the running title, the catchword and ProQuest's copyright lines (by their spacing; the copyright lines also by their words).
+- Early print: the word I standing alone was often dropped (the models read it as l, L, 1 or a bracket). `readEarly` now turns those into I before the vote, and two readings of I are enough to keep it.
+- Not done: using the text layer of typeset PDFs (they are read as pictures), and filling in the note's page number.
