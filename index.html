@@ -3903,6 +3903,7 @@ function phBuild(){
       <button class="btn sm" data-a="pageL" title="Read all of the left-hand page. The running title at the top, notes in the margin and the catchword are left out.">Read left page</button>
       <button class="btn sm" data-a="pageR" title="Read all of the right-hand page. The running title at the top, notes in the margin and the catchword are left out.">Read right page</button>
       <button class="btn sm" data-a="page" title="Find the text on the page and read all of it, footnotes included. Margins, pencil notes beside the text and the facing page are left out.">Read whole page</button>
+      <label class="ph-old ph-own" title="This page stores its words, so NOB copies them exactly. Untick to read the picture of the page instead, if the copied text comes out wrong."><input type="checkbox">Copy the PDF’s own text</label>
       <label class="ph-old" title="For books printed before about 1800, with the long s (ſ). NOB ticks this itself from the work’s year. The spelling is kept as printed; only ſ becomes s."><input type="checkbox"> Early print (long s)</label>
       <button class="btn sm sec" data-a="clear" title="Remove the box (or click outside it)">Clear box</button>
       <button class="btn sm sec" data-a="undo">Undo insert</button>
@@ -3916,7 +3917,8 @@ function phBuild(){
   dir.addEventListener('cancel',()=>phMsg(phHint()));
   {const g=d.querySelector('.ph-pg input');g.onchange=()=>{const n=Math.round(+g.value);if(n>=1&&n<=PH.list.length&&n!==PH.i+1)phGo(n-1);else g.value=PH.i+1;d.focus({preventScroll:true})};g.onfocus=()=>g.select()}
   pick.onchange=()=>{phGo(+pick.value);d.focus({preventScroll:true})};
-  d.querySelector('.ph-old input').onchange=e=>{PH.early[phWork()]=e.target.checked;d.focus({preventScroll:true})};
+  d.querySelector('.ph-own input').onchange=e=>{if(PH.pdf)PH.pdf.pic=!e.target.checked;phState();d.focus({preventScroll:true})};
+  d.querySelector('.ph-old:not(.ph-own) input').onchange=e=>{PH.early[phWork()]=e.target.checked;d.focus({preventScroll:true})};
   // arrows change photo only while the photo pane has the focus; elsewhere they still step through notes
   d.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right)$/.test(e.key)||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target===pick||e.target.matches('.ph-pg input')||!PH.list.length)return;
     e.preventDefault();e.stopPropagation();phStep(e.key==='ArrowLeft'?-1:1)});
@@ -3951,6 +3953,8 @@ function phBuild(){
   stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
 }
 const PH_HINT='Drag a box around the text you want, or press “Read whole page”.';
+// the open page's own text can be copied: a typeset PDF page, not turned, and not switched off by hand
+const phOwn=()=>{const f=PH.list[PH.i];return !!(PH.pdf&&PH.url&&f&&f.own&&PH.url!==PH.turned)},phCopy=()=>phOwn()&&!PH.pdf.pic;
 const phHint=()=>phSpread()?'Drag a box around the text you want, or read a whole page: left or right.':PH_HINT;
 const phAgain=()=>!!PH.undo&&PH.undo.target===CUR&&PH.undo.url===PH.url;
 function phClear(){PH.box=null;PH.look=false;phBox();phState();phMsg(phHint())}
@@ -3960,7 +3964,7 @@ function phState(){const has=!!PH.url;
   phq('.ph-empty').style.display=has?'none':'';phq('.ph-stage').style.display=has?'':'none';const n=PH.list.length,many=n>0;phq('.ph-bar').style.display=has||PH.busy||many?'':'none';phq('.ph-nav').style.display=many?'':'none';
   phq('[data-a=prev]').disabled=PH.busy||((n>1||PH.pdf)&&PH.i<=0);phq('[data-a=next]').disabled=PH.busy||((n>1||PH.pdf)&&PH.i>=n-1);phq('select').disabled=PH.busy;
   phq('.ph-stage').classList.toggle('look',PH.look);
-  {const o=phq('.ph-old');o.style.display=has?'':'none';o.firstChild.checked=phEarly();o.firstChild.disabled=PH.busy}
+  {const o=phq('.ph-old:not(.ph-own)');o.style.display=has&&!phCopy()?'':'none';const t=phq('.ph-own');t.style.display=has&&phOwn()?'':'none';t.firstChild.checked=phCopy();t.firstChild.disabled=PH.busy;o.firstChild.checked=phEarly();o.firstChild.disabled=PH.busy}
   ['rot','out','in','fit'].forEach(a=>phq(`[data-a=${a}]`).disabled=!has||PH.busy);
   phq('.pane-head [data-a=choose]').disabled=PH.busy;
   phq('[data-a=read]').style.display=PH.box&&!PH.look&&!PH.busy?'':'none';
@@ -4001,20 +4005,124 @@ async function pdfOpen(file){
   t.requestDataRange=(a,b)=>{file.slice(a,b).arrayBuffer().then(d=>t.onDataRange(a,new Uint8Array(d)),e=>console.error(e))};
   return L.getDocument({range:t,disableAutoFetch:true,disableStream:true,isEvalSupported:false,cMapUrl:PDFJS+'cmaps/',cMapPacked:true,standardFontDataUrl:PDFJS+'standard_fonts/'}).promise}
 // a scan is drawn at its own resolution (dots per point), typeset pages at about 250 dpi
-async function pdfScale(page,vp){
-  const O=PDFLIB.OPS,ops=await page.getOperatorList(),mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],0,0];let m=[1,0,0,1,0,0],best=0,area=0;const st=[];
+async function pdfScale(page,vp){   // returns the scale, and `own`: a typeset page, whose stored text can be trusted
+  const O=PDFLIB.OPS,ops=await page.getOperatorList(),mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],0,0];let m=[1,0,0,1,0,0],best=0,area=0,pics=0,hid=false;const st=[];
   ops.fnArray.forEach((f,i)=>{const a=ops.argsArray[i];
-    if(f===O.save||f===O.paintFormXObjectBegin){st.push(m);if(f!==O.save&&a&&a[0])m=mul(m,a[0])}else if(f===O.restore||f===O.paintFormXObjectEnd)m=st.pop()||m;else if(f===O.transform)m=mul(m,a);
-    else if(f===O.paintImageXObject||f===O.paintInlineImageXObject||f===O.paintImageMaskXObject){const o=a[0]&&a[0].width?a[0]:{width:a[1],height:a[2]},w=Math.hypot(m[0],m[1]),h=Math.hypot(m[2],m[3]);if(o.width&&w&&w*h>area){area=w*h;best=Math.max(o.width/w,o.height/h)}}});
+    if(f===O.save||f===O.paintFormXObjectBegin){st.push(m);if(f!==O.save&&a&&a[0])m=mul(m,a[0])}else if(f===O.restore||f===O.paintFormXObjectEnd)m=st.pop()||m;else if(f===O.transform)m=mul(m,a);else if(f===O.setTextRenderingMode){if(a[0]===3)hid=true}
+    else if(f===O.paintImageXObject||f===O.paintInlineImageXObject||f===O.paintImageMaskXObject){const o=a[0]&&a[0].width?a[0]:{width:a[1],height:a[2]},w=Math.hypot(m[0],m[1]),h=Math.hypot(m[2],m[3]);pics+=w*h;if(o.width&&w&&w*h>area){area=w*h;best=Math.max(o.width/w,o.height/h)}}});
   let s=area>.3*vp.width*vp.height&&best?best:3.5;s=Math.max(s,900/Math.min(vp.width,vp.height));
-  return Math.min(s,5000/Math.max(vp.width,vp.height),Math.sqrt(16e6/(vp.width*vp.height)))}
+  const own=!hid&&pics<.3*vp.width*vp.height&&(await page.getTextContent()).items.reduce((n,i)=>n+(i.str.match(/[\p{L}\d]/gu)||[]).length,0)>2;
+  return[Math.min(s,5000/Math.max(vp.width,vp.height),Math.sqrt(16e6/(vp.width*vp.height))),own]}
 async function pdfPage(f){
-  const page=await f.pdf.doc.getPage(f.n),v1=page.getViewport({scale:1}),vp=page.getViewport({scale:await pdfScale(page,v1)}),c=document.createElement('canvas');
+  const page=await f.pdf.doc.getPage(f.n),[k,own]=await pdfScale(page,page.getViewport({scale:1})),vp=page.getViewport({scale:k}),c=document.createElement('canvas');f.scale=k;f.own=own;
   c.width=Math.round(vp.width);c.height=Math.round(vp.height);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;page.cleanup();
   const b=await new Promise(r=>c.toBlob(r,'image/png'));c.width=c.height=0;if(!b)throw new Error('page could not be drawn');return URL.createObjectURL(b)}
 // the page each PDF was last open at (file name and size only, kept in this browser)
 function pdfPlace(file,n){let d={};try{d=JSON.parse(localStorage.getItem('nob_pdf')||'{}')}catch(e){}const k=file.name+'|'+file.size;if(n===undefined)return d[k]||1;
   delete d[k];d[k]=n;try{localStorage.setItem('nob_pdf',JSON.stringify(Object.fromEntries(Object.entries(d).slice(-200))))}catch(e){}}
+/* ---- the PDF's own text (v2.24) ----
+   A typeset page stores its words, so they are copied, not read from the picture. A scan with hidden text
+   behind it doesn't count: that text is somebody else's reading, often a poor one (see pdfScale: `own`).
+   Places are in points from the top left of the page; the box on screen is in pixels, `f.scale` to a point. */
+const PT_MARK=/^(?:image \d+ \()?\[?page \[?(\d+|[ivxlc]+|unnumbered)[\])]*$/i,PT_JUNK=/^(generate image description|back to content|https?:\/\/\S+( \d+\/\d+)?)$/i;
+const ptMed=a=>{const b=[...a].sort((x,y)=>x-y);return b.length?b[b.length>>1]:0};
+async function ptWords(doc,n){
+  const page=await doc.getPage(n),vp=page.getViewport({scale:1});await page.getOperatorList();   // font names arrive with the drawing list
+  const items=(await page.getTextContent()).items,ctx=ptWords.c??=document.createElement('canvas').getContext('2d'),fonts={},out=[];ctx.font='100px Georgia';
+  const font=k=>{if(!(k in fonts)){let s='';try{s=page.commonObjs.get(k).name||''}catch(e){}fonts[k]={it:/ital|obli/i.test(s),b:/bold|black|heavy|semibd/i.test(s)}}return fonts[k]};
+  for(const i of items){
+    const str=i.str.replace(/[\uE000-\uF8FF\uFFFD\u0000-\u001F]/g,'');if(!str.trim())continue;
+    const m=PDFLIB.Util.transform(vp.transform,i.transform),sz=Math.hypot(m[2],m[3])||1;if(Math.abs(m[1])>.1*Math.abs(m[0])||m[0]<=0)continue;   // sideways text
+    const F=font(i.fontName),it=F.it||Math.abs(i.transform[2])>.15*Math.abs(i.transform[3]),full=ctx.measureText(str).width||1;
+    for(const w of str.matchAll(/\S+/g)){const a=ctx.measureText(str.slice(0,w.index)).width/full,b=ctx.measureText(str.slice(0,w.index+w[0].length)).width/full;
+      out.push({t:w[0],x0:m[4]+a*i.width,x1:m[4]+b*i.width,y:m[5],sz,it,b:F.b,sp:w.index>0})}}
+  return{words:out,w:vp.width,h:vp.height,umich:items.some(i=>/quod\.lib\.umich/.test(i.str))}}
+// words into lines; small raised ones (note numbers) join the line they stand on
+function ptLines(words){
+  // a large first letter two or more lines deep goes back on the front of its word
+  const size=ptMed(words.map(w=>w.sz)),caps=words.filter(w=>/^[‘“[(]?\p{Lu}$/u.test(w.t)&&w.sz>1.9*size&&words.some(o=>o.sz<1.3*size&&o.x0>w.x1-.3*size&&o.x0-w.x1<1.5*size&&o.y<w.y-.5*size&&o.y>w.y-w.sz));
+  words=words.filter(w=>!caps.includes(w));
+  for(const c of caps){const f=words.filter(o=>o.sz<1.3*size&&o.x0>c.x1-.3*size&&o.x0-c.x1<1.5*size&&o.y>c.y-c.sz&&o.y<c.y+.3*size).sort((a,b)=>a.y-b.y||a.x0-b.x0)[0];if(f)words[words.indexOf(f)]={...f,t:c.t+f.t,x0:c.x0};else words.push(c)}
+  const L=[];for(const w of [...words].sort((a,b)=>b.sz-a.sz)){let best=null,bd=9;
+    for(const l of L){const up=l.y-w.y;let d=Math.abs(up)/w.sz;
+      if(d>.25){if(!(w.sz<.85*l.sz&&up>.1*l.sz&&up<.7*l.sz&&l.w.some(o=>w.x0-o.x1<.6*l.sz&&w.x0-o.x1>-.3*l.sz||o.x0-w.x1<.6*l.sz&&o.x0-w.x1>-.3*l.sz)))continue;d=.3+up/l.sz}
+      if(d<bd){bd=d;best=l}}
+    if(best){best.w.push(w);if(bd>=.3)w.up=true}else L.push({y:w.y,sz:w.sz,w:[w]})}
+  L.sort((a,b)=>a.y-b.y);
+  for(const l of L){l.w.sort((a,b)=>a.x0-b.x0);const n={};l.w.forEach(w=>{if(!w.up)n[w.sz.toFixed(1)]=(n[w.sz.toFixed(1)]||0)+w.t.length});l.sz=+Object.entries(n).sort((a,b)=>b[1]-a[1])[0][0];
+    l.w.forEach((w,i)=>{w.gap=i>0&&(w.sp||w.x0-l.w[i-1].x1>.19*Math.min(l.sz,w.up?l.sz:w.sz))});
+    l.x0=l.w[0].x0;l.x1=Math.max(...l.w.map(w=>w.x1));l.t=l.w.map(w=>(w.gap?' ':'')+w.t).join('')}
+  return L}
+// running heads, footers and page numbers: the same line in the same place on a neighbouring page
+async function ptFurniture(doc,n,P,L){
+  const edge=l=>l.y<.12*P.h||l.y>.88*P.h,key=l=>l.t.replace(/\d+/g,'#').toLowerCase(),near=[];
+  if(!L.some(edge))return;
+  for(const k of [n-1,n+1,n-2,n+2])if(k>0&&k<=doc.numPages)try{near.push(ptLines((await ptWords(doc,k)).words).filter(edge))}catch(e){}
+  return new Set(L.filter(l=>edge(l)&&(/^[\W_]*(\d{1,4}|[ivxlc]{1,7})[\W_]*$/i.test(l.t)||near.filter(N=>N.some(o=>Math.abs(o.y-l.y)<4&&key(o)===key(l))).length>=(near.length>3?2:1))))}
+// two columns: a clear strip near the middle that most lines have text on both sides of
+function ptGutter(words,L){
+  if(L.length<8)return null;const a=Math.min(...L.map(l=>l.x0)),b=Math.max(...L.map(l=>l.x1)),sz=ptMed(L.map(l=>l.sz));let best=null,bs=0;
+  for(let x=a+.3*(b-a);x<a+.7*(b-a);x+=2){let both=0,cut=0;for(const l of L){if(l.w.some(w=>w.x0<x+.35*sz&&w.x1>x-.35*sz))cut++;else if(l.x0<x&&l.x1>x)both++}if(cut<.2*L.length&&both>.5*L.length&&both-cut>bs){bs=both-cut;best=x}}
+  return best}
+function ptParas(L,P){
+  const chars=new Map();L.forEach(l=>chars.set(l.sz,(chars.get(l.sz)||0)+l.t.length));const body=[...chars].sort((a,b)=>b[1]-a[1])[0][0];
+  const main=L.filter(l=>Math.abs(l.sz-body)<.06*body),left=Math.min(...main.map(l=>l.x0)),right=Math.max(...main.map(l=>l.x1));
+  const gaps=L.slice(1).map((l,i)=>l.y-L[i].y).filter(g=>g>.8*body&&g<3*body),lead=gaps.sort((a,b)=>a-b)[Math.floor(gaps.length*.35)]||1.3*body;
+  // notes: the run of smaller lines at the foot, from the first that opens with a number
+  let foot=L.length;while(foot>0&&L[foot-1].sz<.94*body)foot--;while(foot<L.length&&!/^\W*(\d+|[*†‡§])/.test(L[foot].t))foot++;
+  // blocks: lines that share a left edge and spacing
+  const ends=l=>/[.?!:;][’”'")\]\d⁰-⁹]*$/.test(l.t),B=[];
+  L.forEach((l,i)=>{const p=L[i-1],b=B[B.length-1],em=l.sz;const g=p?(l.y-p.y)/lead:9,f=i>=foot;
+    const brk=!p||f!==b.foot||(f&&/^\W*(\d+|[*†‡§])/.test(l.t)&&(l.w[0].up||/^\W*\d+[.)\]]?\s/.test(l.t)))||(g>1.3||g<0)&&!((l.cont||/^[a-zſ,;]/.test(l.t))&&!ends(p))||Math.abs(l.sz-p.sz)>.06*em;
+    if(brk)B.push({foot:f,l:[l]});else b.l.push(l)});
+  const out=[];
+  for(const b of B){let cur=null;const X=b.l.map(l=>l.x0),bl=b.l.length>2?ptMed(X.slice(1)):Math.min(...X),wide=b.l.length>2?Math.max(...b.l.map(l=>l.x1)):right;
+    // a line that stops short, although the next word would have fitted, was ended on purpose
+    const room=(p,l)=>wide-p.x1>(l.w[0].x1-l.w[0].x0)+.9*l.sz,early=b.l.slice(1).filter((l,i)=>room(b.l[i],l)).length;
+    const verse=!b.foot&&b.l.length>2&&early>=.6*(b.l.length-1)&&wide<right-2*body;
+    b.l.forEach((l,i)=>{const p=b.l[i-1],em=l.sz,ind=l.x0-bl;
+      const st=!p||!verse&&!b.foot&&(ind>.8*em&&ind<6*em&&Math.abs(p.x0-bl)<.5*em&&(ends(p)||!/^[a-z]/.test(l.t))||room(p,l)&&(ends(p)||p.w.every(w=>w.b)));
+      if(st){cur={l:[l],verse,foot:b.foot};out.push(cur)}else cur.l.push(l)})}
+  for(const p of out){const a=Math.min(...p.l.map(l=>l.x0)),z=Math.max(...p.l.map(l=>l.x1)),w=p.l.flatMap(l=>l.w),n=p.l.map(l=>l.t).join(' ').length;
+    p.type=p.foot?'f':p.l.length<4&&n<160&&(w.every(k=>k.b)||p.l[0].sz>1.12*body)&&/\p{L}/u.test(p.l[0].t)?'h':p.l.length>1&&a-left>1.2*body&&(right-z>body||p.l[0].sz<.96*body)?'q':'p'}
+  return out}
+function ptHtml(paras){
+  const e=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;'),all=paras.map(p=>p.l.map(l=>l.t).join(' ')).join(' ').toLowerCase();
+  return paras.map(p=>{const R=[];let glue=true;   // runs of roman and italic
+    const add=(t,it)=>{const r=R[R.length-1];if(r&&(r.it===it||!t.trim()))r.t+=t;else R.push({t,it})};
+    p.l.forEach((l,i)=>l.w.forEach((w,j)=>{let t=w.t,nx=p.l[i+1];
+      if(j===0){if(!glue)add(p.verse?'\n':' ',false)}else if(w.gap||(l.w[j-1].up&&/^[[(]?\d+[\])]?$/.test(l.w[j-1].t)&&/^[\p{L}\d]/u.test(t)&&!w.up))add(' ',false);glue=false;
+      const num=w.up&&t.match(/^([[(]?)(\d{1,4})([\])]?)$/);
+      if(num){const r=R[R.length-1];if(r&&!(p.foot&&!i&&!j))r.t=r.t.replace(/ $/,'');add(nUp(num[2]),r?r.it:false);if(p.foot&&!i&&!j)add(' ',false);return}
+      if(p.foot&&!i&&!j){const m=t.match(/^(\d{1,4})[.)\]]?$/);if(m){add(nUp(m[1]),false);return}}
+      if(nx&&j===l.w.length-1&&!p.verse){
+        if(/[∣\u00AD]$/.test(t))glue=true;
+        else if(/\p{L}[-‐]$/u.test(t)&&/^\p{Ll}/u.test(nx.w[0].t)){glue=true;const st=t.slice(0,-1).replace(/^\W+/,'').toLowerCase();if(!all.includes(st+'-'+nx.w[0].t.toLowerCase().replace(/[^\p{L}].*$/u,'')))t=t.slice(0,-1)}}
+      add(t,w.it)}));
+    const h=R.map(r=>{let s=r.t.replace(/[∣\u00AD]/g,'').normalize('NFC');const m=s.match(/^(\s*)([\s\S]*?)(\s*)$/);return r.it&&m[2]?m[1]+'<i>'+e(m[2])+'</i>'+m[3]:e(s)}).join('')
+      .replace(/(\p{L})• (?=\p{Ll})/gu,'$1•').replace(/\s+(?=\p{M})/gu,'').replace(/ {2,}/g,' ').trim().replace(/\n/g,'<br>');
+    return p.type==='q'?`<blockquote><p>${h}</p></blockquote>`:p.type==='h'?`<p><b>${h}</b></p>`:`<p>${h}</p>`}).join('')}
+/* box: pixels, or null for the whole page; side: 'L' or 'R' of an opening.
+   Returns the quote, the box it came from, and any printed page numbers passed on the way; null if there is no text there. */
+async function pdfText(f,box,side){
+  const doc=f.pdf.doc,P=await ptWords(doc,f.n);let W=P.words;
+  if(box){const b=box.map(v=>v/f.scale);W=W.filter(w=>{const x=(w.x0+w.x1)/2,y=w.y-.3*w.sz;return x>b[0]&&x<b[2]&&y>b[1]&&y<b[3]})}
+  else if(side)W=W.filter(w=>(side==='L')===((w.x0+w.x1)/2<P.w/2));
+  if(!W.length)return null;
+  let L=ptLines(W);if(!box){const cut=await ptFurniture(doc,f.n,P,L);if(cut)L=L.filter(l=>!cut.has(l))}
+  // a website's icon in the margin comes through as a single letter
+  {const left=ptMed(L.map(l=>l.x0));L=L.filter(l=>{const[a,b]=l.w;if(a.t.length===1&&/\p{L}/u.test(a.t)&&a.x1<left-.3*a.sz&&(!b||b.x0-a.x1>.8*a.sz)){l.w.shift();if(b)b.gap=false;l.t=l.w.map(w=>(w.gap?' ':'')+w.t).join('')}return l.w.length})}
+  // page markers and note links that the EEBO sites put among the words
+  const pages=[];let cont=false;L=L.filter(l=>{const m=l.t.trim().match(PT_MARK);if(m){pages.push(m[1]);cont=true;return false}if(PT_JUNK.test(l.t.trim()))return false;if(cont){l.cont=true;cont=false}return true});
+  if(P.umich)L=L.filter(l=>{const N=l.w;l.w=N.filter((w,i)=>{const a=N[i+1],z=N[i-1],no=w.t==='*'&&a&&/^\d+\.\d+$/.test(a.t)||/^\d+\.\d+$/.test(w.t)&&z&&z.t==='*';if(no&&a)a.gap=true;return!no});return l.w.length});
+  if(!L.length)return null;
+  L.forEach(l=>{l.x0=l.w[0].x0;l.t=l.w.map(w=>(w.gap?' ':'')+w.t).join('').trim()});
+  const used=L.flatMap(l=>l.w),g=ptGutter(used,L);let cols=[L];
+  if(g!=null){const top=[],a=[],b=[];for(const l of L){if(l.w.some(w=>w.x0<g&&w.x1>g)){top.push(...l.w)}else l.w.forEach(w=>(w.x1<=g?a:b).push(w))}cols=[top,a,b].filter(c=>c.length).map(ptLines)}
+  const k=f.scale,pad=.35*ptMed(L.map(l=>l.sz));
+  const all=[];   // a sentence running on into the next column is one paragraph
+  for(const c of cols)ptParas(c,P).forEach((p,i)=>{const z=all[all.length-1];if(!i&&z&&z.type==='p'&&p.type==='p'&&/^[a-z]/.test(p.l[0].t)&&!/[.?!][’”'")\]]*$/.test(z.l[z.l.length-1].t))z.l.push(...p.l);else all.push(p)});
+  return{html:ptHtml(all),pages,box:[Math.max(0,Math.min(...used.map(w=>w.x0))-pad)*k,Math.max(0,Math.min(...used.map(w=>w.y-.8*w.sz))-pad)*k,Math.min(P.w,Math.max(...used.map(w=>w.x1))+pad)*k,Math.min(P.h,Math.max(...used.map(w=>w.y+.25*w.sz))+pad)*k]}}
 function phReset(L){PH.cache.forEach(p=>p.then(u=>URL.revokeObjectURL(u),()=>{}));PH.cache=new Map();if(PH.pdf){const d=PH.pdf.doc;setTimeout(()=>d.destroy().catch(()=>{}),500)}PH.pdf=null;PH.list=L}
 async function phOpenPdf(file){
   PH.busy=true;phState();phMsg('Opening the PDF…');let doc;
@@ -4071,7 +4179,7 @@ async function phRotate(){
   if(PH.busy||!PH.url)return;PH.busy=true;phState();
   try{const i=phq('img'),c=document.createElement('canvas');c.width=i.naturalHeight;c.height=i.naturalWidth;const x=c.getContext('2d');
     x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(i,0,0);
-    const old=PH.url,u=URL.createObjectURL(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)));PH.cache.set(PH.i,Promise.resolve(u));await phSet(u);URL.revokeObjectURL(old);phMsg(phHint())}
+    const old=PH.url,u=URL.createObjectURL(await new Promise(r=>c.toBlob(r,'image/jpeg',.95)));PH.cache.set(PH.i,Promise.resolve(u));PH.turned=u;await phSet(u);URL.revokeObjectURL(old);phMsg(phHint())}
   catch(e){console.error(e);toast('Couldn’t turn the photo')}
   PH.busy=false;phState();
 }
@@ -4080,10 +4188,18 @@ const phPage=()=>phRead(true);
 async function phRead(whole,side){
   if(PH.busy||!PH.url||(whole!==true&&!PH.box))return;
   const target=CUR,job=++PH.job,file=PH.list[PH.i],early=phEarly();   // pinned: the reading takes seconds, and CUR may move on meanwhile
-  PH.busy=true;phState();phMsg(`Getting ready… (the first time downloads the reader, about ${early?14:7} MB)`);
+  PH.busy=true;phState();if(!phCopy())phMsg(`Getting ready… (the first time downloads the reader, about ${early?14:7} MB)`);
   try{
     const i=phq('img');
     let area=PH.box;
+    const own=phCopy()?await pdfText(file,whole===true?null:PH.box,side):null;
+    if(own){
+      if(job!==PH.job)phMsg(phHint());
+      else if(CUR!==target){PH.busy=false;phState();phMsg('You moved to a different note, so nothing was added. Press “Read into quote” to add it to this one.');return}
+      else{if(whole===true){PH.box=own.box;phBox()}phInsert(own.html,target);PH.undo.url=PH.url;phMarkRead(file);phList();PH.look=true;phZoomToBox();
+        phMsg((whole===true?(side?(side==='L'?'Left':'Right')+' page':'Whole page')+' added':'Added')+' to the quote, copied from the PDF’s own text.'+(own.pages.length?` Printed page ${own.pages.join(' and page ')} begins in this passage or straight after it.`:''))}
+      PH.busy=false;phState();return}
+    if(phCopy())phMsg(`Reading the picture of the page… (the first time downloads the reader, about ${early?14:7} MB)`);
     if(whole===true){area=await PhotoText.page(PH.url,i.naturalWidth,i.naturalHeight,side);if(job!==PH.job){PH.busy=false;phState();phMsg(phHint());return}
       if(!area){PH.busy=false;phState();phMsg('NOB couldn’t find a page of text here. If the photo is sideways, turn it with ↻. Otherwise, drag a box around the text.');return}
       PH.box=area.slice(0,4);phBox()}
@@ -4833,7 +4949,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.23</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.24</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

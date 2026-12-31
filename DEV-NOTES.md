@@ -615,4 +615,16 @@ session-info tools for full history).
 - `phSpread` (PDF page wider than tall): "Read left page" / "Read right page" instead of "Read whole page"; `findPage(..., side)` looks only at that half. In a PDF these stay available after a reading, so the next page can follow on.
 - `trimEarly`: a whole early page leaves out the running title, the catchword and ProQuest's copyright lines (by their spacing; the copyright lines also by their words).
 - Early print: the word I standing alone was often dropped (the models read it as l, L, 1 or a bracket). `readEarly` now turns those into I before the vote, and two readings of I are enough to keep it.
-- Not done: using the text layer of typeset PDFs (they are read as pictures), and filling in the note's page number.
+- Not done: filling in the note's page number.
+
+## v2.24 - copying a PDF's own text
+
+- On a typeset PDF page the words are copied from the file, not read from the picture (`pdfText`: `ptWords` > `ptLines` > `ptParas` > `ptHtml`). No reader download. Scans go to `PhotoText` as before; that module is unchanged.
+- Which pages: `pdfScale` returns `own`. False when the page has hidden text (rendering mode 3, i.e. somebody's OCR behind a scan) or pictures cover 30% of it. A turned page (↻) is also read as a picture.
+- The "Copy the PDF's own text" tick box (`PH.pdf.pic`) switches to picture reading if a file's text is bad. "Early print" shows only when the picture is what gets read.
+- Italics come from the font name or a slanted matrix (UMich printouts slant the roman). Bold is used only to spot headings: ProQuest bolds search terms.
+- Whole page: running heads, footers and page numbers are dropped by finding the same line in the same place on neighbouring pages (`ptFurniture`; two matches needed, so a real "Vse 1." survives).
+- EEBO clean-up: line-break bars (U+2223), "* 6.1" note links, PAGE markers (reported in the message instead), ProQuest image captions, "Back to content". Unreadable letters stay as •.
+- Large first letters are put back on their word, as printed ("MY purpose").
+- Not handled: side-by-side tables (rows are read straight across), formulas.
+- Checked against pdftotext on 231 pages of 8 PDFs: no text lost. test-harness/pdf-text-test.js, make-test-pdf.py.
