@@ -651,3 +651,8 @@ session-info tools for full history).
 
 - `copyHtml()` cleans everything `copyRich()` puts on the clipboard: italics, bold, underline, raised text, links, lists and indents stay; fonts, sizes, colours and highlighting go. Top-level text is always wrapped in an element, because Safari (WebKit) adds `font-size: medium` to loose text but not to the `<i>` beside it, which Google Docs showed as 12pt and 10pt in one footnote.
 - `showFirstResult()`: when the Filters panel closes after a change, or a saved view is picked in the toolbar, the first result opens.
+
+## v2.28 - first result after filtering, remaining cases
+
+- v2.27 left the old note up in narrow windows (760px and under, e.g. iPad Split View), when only the search text had changed, when a blank new note was open, and when the panel was closed by going to Works or Authors. `showFirstResult()` now covers these, and also runs when nothing changed but the open note isn't in the results.
+- Choosing a suggested tag in the Filters panel applies it at once; it used to only fill the box until Return was pressed.

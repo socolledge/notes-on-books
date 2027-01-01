@@ -3226,17 +3226,22 @@ try{Object.assign(UI,JSON.parse(localStorage.getItem('nob_ui')||'{}'))}catch(e){
 function saveUI(){try{localStorage.setItem('nob_ui',JSON.stringify(UI))}catch(e){}}
 let FILTERS_OPEN=false;
 function toggleFilters(){FILTERS_OPEN=!FILTERS_OPEN;if(FILTERS_OPEN)FILT_WAS=filtKey();renderNotes();if(!FILTERS_OPEN)showFirstResult()}
-/* After the filters change, the note on screen is usually not one of those found, so closing the panel
-   opens the first result. Left alone: no change, filters cleared, nothing found, a new note not yet saved. */
+/* Closing the panel opens the first result when the filters or search changed, or when the note on screen
+   isn't one of those found. Left alone: nothing filtered, nothing found, or a new note with details
+   but no text yet (it can't be saved, so moving on would lose them). */
 let FILT_WAS='';
-const filtKey=()=>{const{q,sort,...f}=libSnapshot();return JSON.stringify(f)};
+const filtKey=()=>{const{sort,...f}=libSnapshot();return JSON.stringify(f)};
 async function showFirstResult(){
-  if(filtKey()===FILT_WAS)return;FILT_WAS=filtKey();
-  if(activeFilterCount()<=(LIB.q.trim()?1:0))return;
-  const top=()=>{const l=$('lib-results');if(l)l.scrollTop=0},r=libResults()[0];top();
-  // where the list and a note take turns on screen, the list is what shows next
-  if(!r||PHONE||matchMedia('(max-width:760px)').matches||(CUR&&CUR.id===r.id)||(CUR&&!CUR.id&&(CUR.work_id||stripHtml((CUR.quote_html||'')+(CUR.note_html||'')).trim())))return;
-  await openNote(r.id);top();
+  const same=filtKey()===FILT_WAS;FILT_WAS=filtKey();
+  const rs=libResults();
+  if(!activeFilterCount()||!rs.length||(same&&curIndex(rs)>=0))return;
+  const top=()=>{const l=$('lib-results');if(l)l.scrollTop=0};top();
+  // where the list and a note take turns on screen and the list is showing, it stays
+  if((PHONE||matchMedia('(max-width:760px)').matches)&&!document.body.classList.contains('stack-detail'))return;
+  if(CUR&&CUR.id===rs[0].id)return;
+  if(PANE_OWNER===CUR)syncPanes();
+  if(CUR&&!CUR.id&&!stripHtml((CUR.quote_html||'')+(CUR.note_html||'')).trim()&&[CUR.locators,CUR.tags,CUR.scripture_refs].some(x=>(x||[]).length))return;
+  await openNote(rs[0].id);top();
 }
 function setLibPerson(v){if(!v)return;LIB.person=LIB.person.includes(v)?LIB.person.filter(x=>x!==v):[...LIB.person,v];
   // a chosen work that none of the chosen authors wrote would match nothing
@@ -3288,7 +3293,7 @@ function renderNotes(){
   paneSearchHits();
   renderNotesList(_scroll);
   if(PHONE||!UI.detHidden)wireDetPanel();
-  const lt=$('lib-tag-in');if(lt)makeAutocomplete(lt,allTags,{onEnter:v=>{libTag(v);lt.value=''}});
+  const lt=$('lib-tag-in');if(lt)makeAutocomplete(lt,allTags,{onPick:v=>{if(!LIB.tags.includes(v))libTag(v)},onEnter:v=>{libTag(v);lt.value=''}});
   updateSaveStatus();
   if(PHONE){pAfter();if(_fs)$('filters-pop').scrollTop=_fs}
 }
@@ -3689,7 +3694,7 @@ addEventListener('click',e=>{
   if(!e.target.closest)return;
   if(!e.target.closest('.menuwrap'))  {const m=$('note-menu');if(m)m.classList.remove('open')}
   if(!e.target.closest('.popwrap'))   {const m=$('filters-pop'),was=FILTERS_OPEN;if(m)m.classList.remove('open');FILTERS_OPEN=false;
-    if(was&&!e.target.closest('.nrow,#appbar,.pager'))setTimeout(showFirstResult,0)}
+    if(was&&!e.target.closest('.nrow')&&(!e.target.closest('#appbar')||e.target.closest('#appbar nav')))setTimeout(showFirstResult,0)}
 },true);
 
 </script>
@@ -5385,7 +5390,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.27</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.28</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
