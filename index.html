@@ -1568,7 +1568,31 @@ function citeNoteObj(n,form,style){
   const w=W(n.work_id);
   return citeWork(w,{style:style||DB.settings.citation_style,form:form||'note',locators:n.locators,chapter_title:n.chapter_title,chapter_author:n.chapter_author});
 }
+/* What goes on the clipboard: italics, bold, underline, raised text, links, paragraphs, lists and indents.
+   No fonts, sizes, colours or highlighting, so the text takes on the size of wherever it is pasted.
+   Nothing may be left loose at the top level: Safari gives loose text its own default size (12pt) as it
+   copies, but not the <i> beside it, and Google Docs then shows two sizes in one footnote. */
+function copyHtml(html){
+  const t=document.createElement('template');t.innerHTML=html||'';
+  const KEEP=/^(P|DIV|BLOCKQUOTE|UL|OL|LI|BR|SUP|SUB|A|TABLE|TBODY|THEAD|TR|TD|TH|H[1-6])$/,BLOCK=/^(P|DIV|BLOCKQUOTE|UL|OL|TABLE|H[1-6])$/;
+  const walk=(from,to)=>from.childNodes.forEach(n=>{
+    if(n.nodeType===3){to.append(n.data);return}
+    if(n.nodeType!==1||/^(SCRIPT|STYLE)$/.test(n.tagName))return;
+    const c=n.style,g=n.tagName;let at=to;const into=(k,css)=>{const e=document.createElement(k);if(css)e.style.cssText=css;at.append(e);at=e;return e};
+    if(KEEP.test(g)){const e=into(g.toLowerCase());if(g==='A'&&n.getAttribute('href'))e.setAttribute('href',n.getAttribute('href'));
+      if(g==='P'&&c.textIndent&&c.paddingLeft)e.style.cssText=`padding-left:${c.paddingLeft};text-indent:${c.textIndent}`}   // a bibliography's hanging indent
+    const italic=c.fontStyle?c.fontStyle!=='normal':/^(I|EM|CITE)$/.test(g),bold=c.fontWeight?/^(bold|[6-9]00)/.test(c.fontWeight):/^(B|STRONG)$/.test(g);
+    if(italic)into('i');if(bold)into('b');if(g==='U'||/underline/.test(c.textDecoration||c.textDecorationLine))into('u');
+    if(/small-caps/.test(c.fontVariant||c.fontVariantCaps))into('span','font-variant:small-caps');
+    if(/^(super|sub)$/.test(c.verticalAlign)&&!/^SU[PB]$/.test(g))into(c.verticalAlign==='super'?'sup':'sub');
+    walk(n,at)});
+  const d=document.createElement('div');walk(t.content,d);
+  const out=document.createElement('div');let run=null;
+  [...d.childNodes].forEach(n=>{if(n.nodeType===1&&BLOCK.test(n.tagName)){run=null;out.append(n)}else{if(!run){run=document.createElement('span');out.append(run)}run.append(n)}});
+  return out.innerHTML;
+}
 async function copyRich(html,text){
+  html=copyHtml(html);
   try{
     if(navigator.clipboard&&window.ClipboardItem){
       await navigator.clipboard.write([new ClipboardItem({
@@ -3201,7 +3225,19 @@ const UI={listHidden:false,detHidden:false};
 try{Object.assign(UI,JSON.parse(localStorage.getItem('nob_ui')||'{}'))}catch(e){}
 function saveUI(){try{localStorage.setItem('nob_ui',JSON.stringify(UI))}catch(e){}}
 let FILTERS_OPEN=false;
-function toggleFilters(){FILTERS_OPEN=!FILTERS_OPEN;renderNotes()}
+function toggleFilters(){FILTERS_OPEN=!FILTERS_OPEN;if(FILTERS_OPEN)FILT_WAS=filtKey();renderNotes();if(!FILTERS_OPEN)showFirstResult()}
+/* After the filters change, the note on screen is usually not one of those found, so closing the panel
+   opens the first result. Left alone: no change, filters cleared, nothing found, a new note not yet saved. */
+let FILT_WAS='';
+const filtKey=()=>{const{q,sort,...f}=libSnapshot();return JSON.stringify(f)};
+async function showFirstResult(){
+  if(filtKey()===FILT_WAS)return;FILT_WAS=filtKey();
+  if(activeFilterCount()<=(LIB.q.trim()?1:0))return;
+  const top=()=>{const l=$('lib-results');if(l)l.scrollTop=0},r=libResults()[0];top();
+  // where the list and a note take turns on screen, the list is what shows next
+  if(!r||PHONE||matchMedia('(max-width:760px)').matches||(CUR&&CUR.id===r.id)||(CUR&&!CUR.id&&(CUR.work_id||stripHtml((CUR.quote_html||'')+(CUR.note_html||'')).trim())))return;
+  await openNote(r.id);top();
+}
 function setLibPerson(v){if(!v)return;LIB.person=LIB.person.includes(v)?LIB.person.filter(x=>x!==v):[...LIB.person,v];
   // a chosen work that none of the chosen authors wrote would match nothing
   if(!LIB.grpAny&&LIB.person.length)LIB.work=LIB.work.filter(w=>LIB.person.some(p=>DB.wc.some(c=>c.work_id===w&&c.person_id===p)||chaptersOf(p).some(c=>c.work_id===w)));
@@ -3269,7 +3305,7 @@ function toolRowHtml(){
     </span>
     <input id="lib-q" placeholder="Search…" value="${esc(LIB.q)}" style="flex:1;min-width:90px;max-width:280px" oninput="LIB.q=this.value;renderNotesList();refreshPager();paneSearchHits()">
     <button class="btn sm sec" onclick="toggleFilters()">Filters${fc?' <span class="badge">'+fc+'</span>':''}</button>
-    ${(DB.settings.saved_filters||[]).length?`<select class="viewsel" onchange="applyView(this.value)" title="Saved views — save or delete them in Filters">
+    ${(DB.settings.saved_filters||[]).length?`<select class="viewsel" onchange="FILT_WAS=filtKey();applyView(this.value);showFirstResult()" title="Saved views — save or delete them in Filters">
       <option value="" ${activeViewId()?'':'selected'}>${activeViewId()?'— views —':'Saved views…'}</option>
       ${DB.settings.saved_filters.map(v=>`<option value="${v.id}" ${activeViewId()===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select>`:''}
     ${fc?'<button class="btn sm gho" onclick="clearLib()">Clear</button>':''}
@@ -3652,7 +3688,8 @@ addEventListener('keydown',e=>{
 addEventListener('click',e=>{
   if(!e.target.closest)return;
   if(!e.target.closest('.menuwrap'))  {const m=$('note-menu');if(m)m.classList.remove('open')}
-  if(!e.target.closest('.popwrap'))   {const m=$('filters-pop');if(m)m.classList.remove('open');FILTERS_OPEN=false}
+  if(!e.target.closest('.popwrap'))   {const m=$('filters-pop'),was=FILTERS_OPEN;if(m)m.classList.remove('open');FILTERS_OPEN=false;
+    if(was&&!e.target.closest('.nrow,#appbar,.pager'))setTimeout(showFirstResult,0)}
 },true);
 
 </script>
@@ -5348,7 +5385,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.26</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.27</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});

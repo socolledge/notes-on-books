@@ -646,3 +646,8 @@ session-info tools for full history).
 - Photo: `Next page` adds to the same note and extends the page locator (`pPageOn`; undone with Undo insert). Boxes drawn by finger are trimmed to the page's text column (`pTrimBox`). Two fingers zoom.
 - The phone's back gesture leaves a note or sheet first (`pSync`, one history entry).
 - Not on the phone: bulk edit, imports, merging, tag tidying, cleanup rules, library health, backups.
+
+## v2.27 - clean copying, first result after filtering
+
+- `copyHtml()` cleans everything `copyRich()` puts on the clipboard: italics, bold, underline, raised text, links, lists and indents stay; fonts, sizes, colours and highlighting go. Top-level text is always wrapped in an element, because Safari (WebKit) adds `font-size: medium` to loose text but not to the `<i>` beside it, which Google Docs showed as 12pt and 10pt in one footnote.
+- `showFirstResult()`: when the Filters panel closes after a change, or a saved view is picked in the toolbar, the first result opens.
