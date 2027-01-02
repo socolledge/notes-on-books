@@ -656,3 +656,9 @@ session-info tools for full history).
 
 - v2.27 left the old note up in narrow windows (760px and under, e.g. iPad Split View), when only the search text had changed, when a blank new note was open, and when the panel was closed by going to Works or Authors. `showFirstResult()` now covers these, and also runs when nothing changed but the open note isn't in the results.
 - Choosing a suggested tag in the Filters panel applies it at once; it used to only fill the box until Return was pressed.
+
+## v2.29 - headline capitals in Chicago and MLA
+
+- `headlineCase()` adds capitals as a citation is written (built-in Chicago and MLA, and the three Chicago 18th style files); stored titles don't change, and Harvard and custom styles print them as stored. It only raises lower-case words, never lowers one.
+- Not applied to works dated before 1800 or with `pub.keep_caps` ("Keep capitals as typed" under the title in the work dialog).
+- The Chicago style files capitalise titles themselves, early ones included, so `cslEngine()` removes `text-case="title"` from them and NOB's rule is the only one used. (Wrapping titles in `<span class="nocase">` doesn't work: citeproc prints the tag when a title has an unpaired apostrophe.)

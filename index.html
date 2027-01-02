@@ -1160,6 +1160,42 @@ function addOnline(c,work,form,style){
   const d=document.createElement('div');d.innerHTML=h;return{html:h,text:d.textContent};
 }
 function setOnlineSource(v){DB.settings.online_source=v;saveSettings();toast('Setting saved');renderStyleSample();try{refreshCite()}catch(e){}}
+/* ---- headline capitals (v2.29) ----
+   Chicago and MLA capitalise the main words of an English title; library catalogues don't, and that is how many
+   titles arrive. So the capitals are added as a citation is written, and the stored title is left alone (Harvard
+   wants it as it is). Only ever raises a wholly lower-case word. Left as stored: works published before 1800,
+   whose own capitals Chicago lets stand, and works ticked "Keep capitals as typed" (pub.keep_caps). */
+const TC_SMALL=new Set('a an the and but or nor for of in on at to by as from with into onto upon over per via than like near amid vs v de du des del della di la le les las los el von van der den das und et al ad op y'.split(' '));
+// Chicago's 18th edition capitalises prepositions of five letters or more; MLA capitalises none
+const TC_MLA=new Set('about above across after against along among around before behind below beneath beside besides between beyond concerning despite during inside outside regarding since through throughout toward towards under underneath until without within'.split(' '));
+const TC_PREFIX=/^(anti|arch|co|counter|de|extra|inter|intra|mid|multi|neo|non|post|pre|pro|proto|pseudo|re|semi|sub|super|trans|ultra|un)$/i;
+function headlineCase(t,mla){
+  t=String(t||'');
+  const re=/[^\s\-\u2010-\u2015\/]+/g,W=[];let m;
+  while(m=re.exec(t)){
+    const k=m[0].match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);if(!k[2])continue;
+    W.push({at:m.index+k[1].length,w:k[2],pre:k[1],post:k[3],gap:''});
+  }
+  W.forEach((x,i)=>{x.gap=i?t.slice(W[i-1].at+W[i-1].w.length,x.at):''});
+  // a new title or sentence starts after : ? ! and after a full stop that ends a real word (not "M." or "vol.")
+  const starts=i=>!i||/[:?!]/.test(W[i].gap)||(/^\.['"\u2019\u201d)]*\s/.test(W[i].gap)&&W[i-1].w.length>3);
+  let out='',pos=0;
+  W.forEach((x,i)=>{
+    const lw=x.w.toLowerCase(),hyph=i&&/^[-\u2010\u2011]$/.test(x.gap);let w=x.w;
+    const raise=x.w===lw&&/^\p{L}/u.test(x.w)&&!/[.@\/]/.test(x.w)&&!(x.post[0]==='.'&&x.w.length<3)
+      &&!(hyph&&TC_PREFIX.test(W[i-1].w))
+      &&(starts(i)||i===W.length-1||(starts(i+1)&&/[:?!]/.test(W[i+1].gap))||!(TC_SMALL.has(lw)||(mla&&TC_MLA.has(lw))));
+    if(raise)w=w[0].toUpperCase()+w.slice(1);
+    out+=t.slice(pos,x.at)+w;pos=x.at+x.w.length;
+  });
+  return out+t.slice(pos);
+}
+function keepsCaps(w){
+  const pub=(w&&w.pub)||{},y=String(pub.year||'').match(/\d{4}/)||String(pub.imprint||'').match(/\b1[4-9]\d\d\b/);
+  return!!pub.keep_caps||!!(y&&+y[0]<1800);
+}
+const headlineStyle=st=>st==='chicago'||st==='mla'||/^csl-chicago/.test(st);
+const citeTitle=(w,t,st)=>t&&headlineStyle(st)&&!keepsCaps(w)?headlineCase(t,st==='mla'):(t||'');
 function citeWork(work,opts){const o=opts||{};return addOnline(citeWorkCore(work,o),work,o.form||'note',o.style)}
 // returns {html, text} — html uses <i> for italics
 function citeWorkCore(work,opts){
@@ -1167,7 +1203,7 @@ function citeWorkCore(work,opts){
   const o=opts||{}; const style=o.style||DB.settings.citation_style||'chicago';
   if(!work)return{html:'',text:''};
   const authors=contribs(work.id,'author'), editors=contribs(work.id,'editor'), trans=contribs(work.id,'translator');
-  const pub=work.pub||{};
+  let pub=work.pub||{};
   const type=workType(work);
   const locs=citeLocs(o.locators);
   if(isCslStyle(style)){const r=cslCite(style,work,o);if(r)return r;return citeWorkCore(work,{...o,style:'chicago'})}
@@ -1175,6 +1211,7 @@ function citeWorkCore(work,opts){
     const cs=(DB.settings.custom_styles||[]).find(x=>x.id===style);
     if(cs)return renderCustomStyle(cs,o,work,authors,editors,trans,pub,locs);
   }
+  work={...work,title:citeTitle(work,work.title,style)};pub={...pub,journal:citeTitle(work,pub.journal,style)};
   const T=t=>'<i>'+esc(t)+'</i>';
   // punctuation goes inside the quotes — including an inner single quote: “…of Man.’” not “…of Man’.”
   const Q=(t,p)=>{t=String(t||'');const m=p&&t.match(/[\u2019']$/);return'“'+(m?esc(t.slice(0,-1))+p+m[0]:esc(t)+(p||''))+'”'};
@@ -1192,7 +1229,7 @@ function citeWorkCore(work,opts){
   // a numbered edition is cited ("5th ed."); "Kindle edition" and the like are not
   const edn=/^\d+(st|nd|rd|th)\b/i.test(String(pub.edition||'').trim())?String(pub.edition).trim().replace(/\s*(edition|ed\.?)?$/i,' ed.'):'';
   // a part title (essay, treatise, discourse) inside the volume; its author defaults to the volume's
-  const part=(o.chapter_title||'').trim(), partAuthor=(o.chapter_author||'').trim();
+  const part=citeTitle(work,(o.chapter_title||'').trim(),style), partAuthor=(o.chapter_author||'').trim();
   const whoNote=partAuthor||nameList(authors,false), whoBib=partAuthor?partAuthorBib(partAuthor):nameList(authors,true);
   // a name ending in an initial ("Kapic, Kelly M.") must not get a second full stop; a real "..." is left alone
   function wrap(h){h=h.replace(/(^|[^.])\.\.(?!\.)/g,'$1.');const d=document.createElement('div');d.innerHTML=h;return{html:h,text:d.textContent}}
@@ -1390,7 +1427,8 @@ async function cslEngine(style){
     ...['en-US','en-GB'].map(async l=>{if(!CSL_LOC[l])CSL_LOC[l]=await cslFetch(base+'locales/'+CSL_PIN.locales+'/locales-'+l+'.xml')})]);
   const sys={retrieveLocale:l=>CSL_LOC[l]||CSL_LOC[String(l).split('-')[0]==='en'?'en-US':l]||CSL_LOC['en-US'],
     retrieveItem:id=>CSL_ITEMS[id]};
-  const eng=new C.Engine(sys,xml,def.locale,true);
+  // Chicago's style files add their own capitals, to early titles too; citeTitle() decides instead
+  const eng=new C.Engine(sys,headlineStyle(style)?xml.replace(/ text-case="title"/g,''):xml,def.locale,true);
   CSL_ENG[style]=eng;return eng;
 }
 // make sure a style is ready (exports await this); false = unavailable, use the built-in instead
@@ -1456,6 +1494,8 @@ function cslItem(w,ct,ca,style){
     }
   }
   const sh=shortTitle(it.title);if(sh&&sh!==it.title)it['title-short']=sh;
+  if(headlineStyle(style))['title','title-short','container-title'].forEach(k=>{
+    if(it[k]&&!(k==='container-title'&&type==='web'))it[k]=citeTitle(w,it[k],style)});
   CSL_ITEMS[id]=it;return it;
 }
 // a note's locators as a CSL cite: pages (or folios) are the locator; EEBO image / Kindle loc. / other follow
@@ -1618,7 +1658,7 @@ function shortTitle(t){
   }
   return s.replace(/[,;.]+$/,'');
 }
-function shortCiteObj(n){
+function shortCiteObj(n,style){
   const w=W(n.work_id);
   if(!w)return{html:'',text:''};
   let ps=contribs(w.id,'author'); if(!ps.length)ps=contribs(w.id,'editor');
@@ -1630,7 +1670,7 @@ function shortCiteObj(n){
   const locs=citeLocs(n.locators);
   // a part title, article or webpage is quoted in the short form; a book title is italicised
   const quoted=!!(n.chapter_title||'').trim()||workType(w)!=='book';
-  const t=shortTitle((n.chapter_title||'').trim()||w.title);
+  const t=shortTitle(citeTitle(w,(n.chapter_title||'').trim()||w.title,style||DB.settings.citation_style||'chicago'));
   const th=quoted?'“'+esc(t)+(locs?',':'.')+'”':'<i>'+esc(t)+'</i>';
   const tt=quoted?'“'+t+(locs?',':'.')+'”':t;
   return{html:(who?esc(who)+', ':'')+th+(quoted?'':(locs?',':'.'))+(locs?' '+esc(locs)+'.':''),
@@ -2099,7 +2139,7 @@ function workForms(w,style){
   const def=CSL_STYLES[style],n={work_id:w.id,locators:[]},c=form=>citeWork(w,{style,form,locators:[]});
   if(def&&!def.note)return[{label:'In-text',...c('note')},{label:'Reference list',...c('bib')}];
   if(style==='mla')return[{label:'In-text',...c('intext')},{label:'Works cited',...c('bib')}];
-  let later;try{later=def&&CSL_ENG[style]?cslCiteRun(style,[n,n])[1]:shortCiteObj(n)}catch(e){later=shortCiteObj(n)}
+  let later;try{later=def&&CSL_ENG[style]?cslCiteRun(style,[n,n])[1]:shortCiteObj(n,style)}catch(e){later=shortCiteObj(n,style)}
   return[{label:'Footnote',...c('note')},{label:'Later footnotes',...later},{label:'Bibliography',...c('bib')}];
 }
 function citePanel(src){WC.src=src;
@@ -2232,6 +2272,7 @@ function renderWorkModal(){
   <div id="cp-sugg">${lookupHtml()}</div>
   ${citePanel('draft')}
   <label>Title</label><input id="mw-title" style="width:100%" value="${esc(MW.title)}" onchange="MW.title=this.value">
+  <label class="small muted" style="display:flex;align-items:center;gap:6px;margin:5px 0 8px;font-weight:400;text-transform:none;letter-spacing:0" title="Chicago and MLA citations capitalise the main words of a title. Tick this for a foreign-language title, or one that comes out wrong. Works published before 1800 always keep their own capitals."><input type="checkbox" id="mw-caps" style="width:auto;margin:0" ${pub.keep_caps?'checked':''} onchange="if(this.checked)MW.pub.keep_caps=true;else delete MW.pub.keep_caps;citePanelSoon()"> Keep capitals as typed (for foreign-language titles)</label>
   ${roleRow('author',MW._authors)}${roleRow('editor',MW._editors)}${roleRow('translator',MW._translators)}
   ${newPeople.length&&HAS_NAME_COLS?`<div class="newppl"><div class="small muted" style="margin-bottom:4px">New ${newPeople.length===1?'person':'people'} — check the name parts; they drive how citations invert and sort the name.</div>
     ${newPeople.map(n=>{const s=MW._splits[n]||splitName(n);const a=esc(n).replace(/'/g,"\\'");
@@ -5302,6 +5343,7 @@ function _renderSettings(){
       ${(DB.settings.custom_styles||[]).map(cs=>`<option value="${cs.id}" ${DB.settings.citation_style===cs.id?'selected':''}>${esc(cs.name)}</option>`).join('')}
     </select>
     <p class="small muted" style="margin-top:6px">The official styles use the published Citation Style Language files (Chicago Manual of Style 18th ed.; Cite Them Right 12th ed.), run by citeproc-js, the engine Zotero uses. They download the first time you use them, then work from this device's copy.</p>
+    <p class="small muted" style="margin-top:6px">Chicago and MLA citations capitalise the main words of titles for you. Works published before 1800 keep their own capitals, and you can turn it off for any work under Edit work.</p>
     <label>Early books read online (EEBO, EEBO-TCP)</label>
     <select onchange="setOnlineSource(this.value)">
       ${[['none','Cite the original book only'],['bib','Name the online source in the bibliography only'],['both','Name it in footnotes and the bibliography']].map(([k,l])=>`<option value="${k}" ${onlineMode()===k?'selected':''}>${l}</option>`).join('')}
@@ -5390,7 +5432,7 @@ function _renderSettings(){
   ${healthCardHtml()}
   <div class="card set-section">
     <h3>Account</h3>
-    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.28</p>
+    <p class="small muted">${esc((USER&&USER.email)||'')} · Notes on Books v2.29</p>
     <button class="btn sec" onclick="sb.auth.signOut().then(()=>location.reload())">Sign out</button>
   </div>`;
   const pinIn=$('pin-in');if(pinIn)makeAutocomplete(pinIn,allTags,{onEnter:v=>{pinIn.value=v;pin(v)}});
